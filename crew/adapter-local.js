@@ -248,7 +248,7 @@
   };
   A.clientOverview = function (from, to) {
     return rej(function () {
-      var s = ens(); needClient(s); var t = tomorrow(), out = [], dates = {};
+      var s = ens(); var t = tomorrow(), out = [], dates = {};
       s.rows.forEach(function (r) { if (r.date >= (from > t ? from : t) && r.date <= to) dates[r.date] = 1; });
       Object.keys(dates).sort().forEach(function (d) {
         var w = B.windows(free(s, d)).filter(function (x) { return x[1] - x[0] >= 60; }).map(function (x) { return { start: x[0], end: x[1] }; });
@@ -260,7 +260,7 @@
   function travel(s, address) { var c = s.settings.travel, g2 = c.geocode === false ? null : geo(address); return { t: B.travelFor(g2, c), suburb: g2 ? g2.suburb : B.suburbOf(address) }; }
   A.clientSlots = function (q) {
     return rej(function () {
-      var s = ens(); needClient(s);
+      var s = ens();
       if (!q.date || q.date < tomorrow()) throw new Error("Pick a date from tomorrow onwards.");
       if (!(q.length_min >= 30)) throw new Error("Pick a shoot length.");
       if (String(q.address || "").trim().length < 8) throw new Error("Enter the full site address (street, suburb, postcode).");
@@ -429,4 +429,75 @@
   // A remembered pick of Ken/PA is only honoured if this device has unlocked them
   var origSession = A.getSession;
   A.getSession = function () { return origSession.apply(A, arguments).then(function (p) { if (p && teamRole[p.role] && !unlocked(st(), p)) return null; return p; }); };
+})(window);
+
+// ---- v2.2: signup needs an email; client booking page uses typed contact details (no client list). Mirrors crew-open. ----
+(function (g) {
+  var A = g.CrewAdapter, KEY = "wbm-crew-mock-v1", DET = "wbm-crew-details";
+  function rd() { return JSON.parse(localStorage.getItem(KEY) || "null"); }
+  function wr(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function em(v) { return String(v || "").trim().toLowerCase().slice(0, 160); }
+  function dg(v) { return String(v || "").replace(/\D/g, ""); }
+  function det() { try { return JSON.parse(localStorage.getItem(DET) || "null"); } catch (e) { return null; } }
+  A.getDetails = function () { return Promise.resolve(det()); };
+  A.saveDetails = function (d) {
+    d = { name: String(d.name || "").trim().replace(/\s+/g, " "), company: String(d.company || "").trim().replace(/\s+/g, " "), phone: String(d.phone || "").trim(), email: em(d.email) };
+    if (d.name.length < 2) return Promise.reject(new Error("Please enter your name."));
+    if (!d.company) return Promise.reject(new Error("Please enter your company name."));
+    if (dg(d.phone).length < 8) return Promise.reject(new Error("Please enter a valid phone number."));
+    if (!EMAIL_RE.test(d.email)) return Promise.reject(new Error("Please enter a valid email address."));
+    localStorage.setItem(DET, JSON.stringify(d)); return Promise.resolve(d);
+  };
+  A.clearDetails = function () { localStorage.removeItem(DET); return Promise.resolve(); };
+  var oldSignup = A.signup;
+  A.signup = function (name, mobile, website, email) {
+    var s = rd() || {}, e = em(email);
+    if (!website && !EMAIL_RE.test(e)) return Promise.reject(new Error("Please enter a valid email address."));
+    if (!website && (s.people || []).some(function (p) { return (p.email || "").toLowerCase() === e; })) return Promise.reject(new Error("That email address is already on the list or has already asked to join."));
+    return oldSignup(name, mobile, website).then(function (r) {
+      var s2 = rd(); var p = s2.people.filter(function (x) { return x.pending && x.name === String(name || "").trim().replace(/\s+/g, " "); }).pop();
+      if (p) { p.email = e; wr(s2); }
+      return r;
+    });
+  };
+  // client calls without a client id
+  var oldOv = A.clientOverview, oldSlots = A.clientSlots, oldReq = A.clientRequest, oldMine = A.clientMine;
+  function noClient() { var s = rd(); if (s && s.client) { s.client = null; wr(s); } }
+  A.clientOverview = function (a, b) { return oldOv(a, b); };
+  A.clientSlots = function (q) { return oldSlots(q); };
+  A.clientRequest = function (f) {
+    var s = rd(); if (!s) { A.resetMock(); s = rd(); }
+    if (!s.bookings) { try { oldMine(); } catch (e) {} s = rd(); }
+    var d = det();
+    if (f.website) return Promise.resolve({ ok: true });
+    if (!d) return Promise.reject(new Error("Please enter your details first."));
+    if (f.terms_accepted !== true || f.terms_version !== "2026-12-09") return Promise.reject(new Error("Please read and agree to the booking terms before sending your request."));
+    var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Other"];
+    if (TYPES.indexOf(f.shoot_type) < 0) return Promise.reject(new Error("Pick a shoot type."));
+    if (!String(f.contact_name || "").trim() || dg(f.contact_phone).length < 8) return Promise.reject(new Error("Enter the on-site contact’s name and phone."));
+    if (String(f.site_address || "").trim().length < 8) return Promise.reject(new Error("Enter the full site address."));
+    var since = Date.now() - 86400000, pd = dg(d.phone);
+    var same = s.bookings.filter(function (b) { return b.status === "pending" && new Date(b.created_at || 0).getTime() >= since && ((b.contact_email || "") === d.email || (pd && dg(b.client_phone) === pd)); }).length;
+    if (same >= 3) return Promise.reject(new Error("You already have several requests waiting. We’ll confirm those first."));
+    // reuse the existing mock logic by pretending the typed person is a client profile for this call
+    var fake = { id: "typed", name: d.name, company: d.company, role: "client", active: true };
+    var idx = s.people.findIndex(function (p) { return p.id === "typed"; }); if (idx < 0) s.people.push(fake); else s.people[idx] = fake;
+    s.client = "typed"; wr(s);
+    var savedClient = null;
+    return oldReq(f).then(function (r) {
+      var s2 = rd(), bk = s2.bookings.filter(function (b) { return b.id === r.id; })[0];
+      if (bk) { bk.client_id = null; bk.client_name = d.name; bk.client_company = d.company; bk.client_phone = d.phone; bk.contact_email = d.email; }
+      s2.people = s2.people.filter(function (p) { return p.id !== "typed"; }); s2.client = null; wr(s2);
+      return r;
+    });
+  };
+  A.clientMine = function () {
+    var s = rd(); if (!s) { A.resetMock(); s = rd(); }
+    var d = det(); if (!d) return Promise.resolve([]);
+    if (!s.bookings) { return Promise.resolve([]); }
+    var pd = dg(d.phone);
+    return Promise.resolve(s.bookings.filter(function (b) { return (b.contact_email && b.contact_email === d.email) || (b.client_phone && pd && dg(b.client_phone) === pd); })
+      .sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (b) { var o = Object.assign({}, b); delete o.crew_id; return o; }));
+  };
 })(window);

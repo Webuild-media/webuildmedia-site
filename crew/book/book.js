@@ -1,29 +1,41 @@
-// Client booking page (/crew/book/). No login: the client picks their company from the list of signed-on clients.
-// The choice is remembered on that device; "Change company" switches it.
+// Client booking page (/crew/book/). No login: the client types their name, company name, phone number and email.
+// The details are remembered on that device ("Edit details" changes them). "My requests" shows requests matching that email or phone.
 (function () {
   var A = window.CrewAdapter, app = document.getElementById("app"), mockbar = document.getElementById("mockbar");
+  var form = { name: "", company: "", phone: "", email: "", err: "" };
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function boot() {
     if (A.isMock) { mockbar.hidden = false; mockbar.innerHTML = 'MOCK ONLY – example data, nothing is saved to a real server. <button data-reset>Reset sample data</button>'; }
-    Promise.all([A.getClient(), A.clientCompanies()]).then(function (r) {
-      if (r[0]) return window.CrewClientUI.show(r[0]);
-      picker(r[1]);
+    A.getDetails().then(function (d) {
+      if (d) return window.CrewClientUI.show({ id: "typed", name: d.name, company: d.company, email: d.email, phone: d.phone });
+      details();
     }, function (e) { app.innerHTML = '<div class="login"><div class="card"><h1>Can’t load right now</h1><p>' + esc(e.message || "Please check your connection and refresh.") + "</p></div></div>"; });
   }
-  function picker(list) {
+  function details() {
+    var f = form;
     app.innerHTML = '<div class="login"><div class="card"><img class="brandlogo login-logo" src="../logo.png" alt="WeBuild Media">' +
-      '<h1>Book a shoot</h1><p>Which company are you booking for? Tap your company to see free times and send a request. It is remembered on this device.</p>' +
-      '<div class="picklist">' + list.map(function (c) {
-        return '<button class="pickp" data-cpick="' + c.id + '"><span class="pav" style="background:#8b5cf6">' + esc(c.company[0]) + "</span><span>" + esc(c.company) + "</span><small>" + esc(c.name) + "</small></button>";
-      }).join("") + "</div>" +
-      (list.length ? "" : '<p class="blocked">No clients are set up yet. Please contact WeBuild Media.</p>') +
-      '<p class="pickfoot">Not on the list? Contact WeBuild Media and we’ll add you.</p></div></div>';
+      '<h1>Book a shoot</h1><p>Tell us who you are, then see free times and send a request. Your details are remembered on this device.</p>' +
+      '<form id="detailsform" novalidate>' +
+      '<div class="field"><label for="dn">Your name</label><input id="dn" name="name" autocomplete="name" value="' + esc(f.name) + '"></div>' +
+      '<div class="field"><label for="dc">Company name</label><input id="dc" name="company" autocomplete="organization" value="' + esc(f.company) + '"></div>' +
+      '<div class="field"><label for="dp">Phone number</label><input id="dp" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="' + esc(f.phone) + '"></div>' +
+      '<div class="field"><label for="de">Email</label><input id="de" name="email" type="email" inputmode="email" autocomplete="email" value="' + esc(f.email) + '"></div>' +
+      '<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+      (f.err ? '<div class="err" role="alert">' + esc(f.err) + "</div>" : "") +
+      '<button type="submit" class="btn">Continue</button></form></div></div>';
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-reset")) A.resetMock().then(boot);
-    else if (b.hasAttribute("data-cpick")) A.setClient(b.getAttribute("data-cpick")).then(boot);
-    else if (b.hasAttribute("data-cswitch")) A.clearClient().then(boot);
+    else if (b.hasAttribute("data-cswitch")) A.getDetails().then(function (d) { if (d) form = { name: d.name, company: d.company, phone: d.phone, email: d.email, err: "" }; A.clearDetails().then(boot); });
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "detailsform") return;
+    e.preventDefault();
+    var fd = new FormData(e.target);
+    form.name = fd.get("name") || ""; form.company = fd.get("company") || ""; form.phone = fd.get("phone") || ""; form.email = fd.get("email") || "";
+    if (fd.get("website")) return;
+    A.saveDetails(form).then(boot, function (er) { form.err = er.message; details(); });
   });
   boot();
 })();

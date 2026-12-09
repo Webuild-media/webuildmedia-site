@@ -5,12 +5,12 @@
 (function (g) {
   var cfg = g.CREW_CONFIG || {};
   if (!cfg.url) return; // mock mode
-  var FN = cfg.url.replace(/\/$/, "") + "/functions/v1/crew-open", WHO = "wbm-crew-who", CLI = "wbm-crew-client", TOK = "wbm-crew-pin-token";
+  var FN = cfg.url.replace(/\/$/, "") + "/functions/v1/crew-open", WHO = "wbm-crew-who", CLI = "wbm-crew-client", DET = "wbm-crew-details", TOK = "wbm-crew-pin-token";
   var SOFT = { "#f26b1d": ["#fde7d8", "#c8500c"], "#2f6fe4": ["#dfe9fb", "#1f4fb0"], "#2e9e5b": ["#dcf3e4", "#1c6b3d"], "#8b5cf6": ["#ece5fd", "#5b35b0"], "#d6336c": ["#fbdde8", "#9b1c4b"], "#0d9488": ["#d5f2ee", "#0a665e"] };
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} return null; }
   function toPerson(p) {
     var c = p.colour || "#1c1e22", s = SOFT[c] || ["#eee", c];
-    return { id: p.id, name: p.name, role: p.role, active: p.active, company: p.company || "", colour: c, soft: s[0], deep: s[1], lastUpdated: p.last_updated_at, pending: !!p.pending, mobile: p.mobile || "", has_pin: p.has_pin };
+    return { id: p.id, name: p.name, role: p.role, active: p.active, company: p.company || "", colour: c, soft: s[0], deep: s[1], lastUpdated: p.last_updated_at, pending: !!p.pending, mobile: p.mobile || "", has_pin: p.has_pin, email: p.email || "" };
   }
   function call(body) {
     return fetch(FN, { method: "POST", headers: { "Content-Type": "application/json", "apikey": cfg.anonKey || "" }, body: JSON.stringify(body) })
@@ -19,7 +19,9 @@
   }
   function as(extra) { return Object.assign({ as: ls(WHO), token: ls(TOK) }, extra); }
   function teamRole(p) { return !!p && (p.role === "admin" || p.role === "manager"); }
-  function cl(extra) { return Object.assign({ client: ls(CLI) }, extra); }
+  function det() { try { return JSON.parse(ls(DET) || "null") || {}; } catch (e) { return {}; } }
+  function cl(extra) { var d = det(); return Object.assign({ client_email: d.email || "", client_phone: d.phone || "", client_name: d.name || "", client_company: d.company || "" }, extra); }
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
   g.CrewAdapter = {
     isMock: false,
@@ -28,7 +30,17 @@
     unlock: function (id, pin) { return call({ action: "unlock", as: id, pin: pin }).then(function (r) { ls(TOK, r.token); ls(TOK + ":" + id, r.token); }); },
     lock: function () { var t = ls(TOK); ls(TOK, null); try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(TOK + ":") === 0) localStorage.removeItem(k); }); } catch (e) {} return call({ action: "lock", token: t }).catch(function () {}); },
     setPin: function (id, pin) { return call(as({ action: "setPin", id: id, pin: pin })); },
-    signup: function (name, mobile, website) { return call({ action: "signup", name: name, mobile: mobile, website: website || "" }); },
+    getDetails: function () { var d = det(); return Promise.resolve(d.email ? d : null); },
+    saveDetails: function (d) {
+      d = { name: String(d.name || "").trim().replace(/\s+/g, " "), company: String(d.company || "").trim().replace(/\s+/g, " "), phone: String(d.phone || "").trim(), email: String(d.email || "").trim().toLowerCase() };
+      if (d.name.length < 2) return Promise.reject(new Error("Please enter your name."));
+      if (!d.company) return Promise.reject(new Error("Please enter your company name."));
+      if (d.phone.replace(/\D/g, "").length < 8) return Promise.reject(new Error("Please enter a valid phone number."));
+      if (!EMAIL_RE.test(d.email)) return Promise.reject(new Error("Please enter a valid email address."));
+      ls(DET, JSON.stringify(d)); return Promise.resolve(d);
+    },
+    clearDetails: function () { ls(DET, null); return Promise.resolve(); },
+    signup: function (name, mobile, website, email) { return call({ action: "signup", name: name, mobile: mobile, email: email || "", website: website || "" }); },
     approvePerson: function (id) { return call(as({ action: "approve", id: id })); },
     rejectPerson: function (id) { return call(as({ action: "reject", id: id })); },
     // ---- team page ----

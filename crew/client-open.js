@@ -92,7 +92,7 @@
   }
   function draw() {
     var h = '<div class="admin client"><div class="ahead"><div><img class="brandlogo" src="' + (g.CREW_ASSET_BASE || "") + 'logo.png" alt="WeBuild Media"><h1>Book a shoot</h1><p class="who">' + esc(st.user.company || st.user.name) + "</p></div>" +
-      '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<button class="signout" data-cswitch>Change company</button></div></div>' + tabs() + flash();
+      '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<button class="signout" data-cswitch>Edit details</button></div></div>' + tabs() + flash();
     h += !st.loaded ? '<div class="empty">Loading…</div>' : st.tab === "avail" ? availHtml() : st.tab === "request" ? requestHtml() : mineHtml();
     app.innerHTML = h + "</div>";
   }

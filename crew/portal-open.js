@@ -116,9 +116,10 @@
       return;
     }
     app.innerHTML = '<div class="login"><div class="card"><img class="brandlogo login-logo" src="logo.png" alt="WeBuild Media">' +
-      '<h1>I’m new, add me</h1><p>Enter your name and mobile. You’ll be added as crew once Ken or the PA approves you.</p>' +
+      '<h1>I’m new, add me</h1><p>Enter your name, mobile and email. You’ll be added as crew once Ken or the PA approves you.</p>' +
       '<form id="signupform" novalidate><div class="field"><label for="sn">Your name</label><input id="sn" name="name" autocomplete="name" placeholder="e.g. Sam" value="' + esc(f.name) + '"></div>' +
       '<div class="field"><label for="sm">Mobile</label><input id="sm" name="mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0412 345 678" value="' + esc(f.mobile) + '"></div>' +
+      '<div class="field"><label for="se">Email</label><input id="se" name="email" type="email" inputmode="email" autocomplete="email" placeholder="e.g. sam@example.com" value="' + esc(f.email || "") + '"></div>' +
       '<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
       (f.err ? '<div class="err" role="alert">' + esc(f.err) + "</div>" : "") +
       '<button type="submit" class="btn">Send request</button><button type="button" class="clear" data-signup-back>Back</button></form></div></div>';
@@ -360,7 +361,7 @@
     if (b.hasAttribute("data-pinkey")) { pinKey(b.getAttribute("data-pinkey")); return; }
     if (b.hasAttribute("data-pinback")) { st.pinFor = null; st.pinVal = ""; if (st.user) render(); else renderPicker(); return; }
     if (b.hasAttribute("data-lock")) { A.lock().then(function () { return A.signOut(); }).then(boot); return; }
-    if (b.hasAttribute("data-signup")) { st.signup = { name: "", mobile: "", err: "", done: false }; renderSignup(); return; }
+    if (b.hasAttribute("data-signup")) { st.signup = { name: "", mobile: "", email: "", err: "", done: false }; renderSignup(); return; }
     if (b.hasAttribute("data-signup-back")) { st.signup = null; renderPicker(); return; }
     if (b.hasAttribute("data-approve") || b.hasAttribute("data-reject")) {
       var ok = b.hasAttribute("data-approve"), pid = b.getAttribute(ok ? "data-approve" : "data-reject");
@@ -404,8 +405,8 @@
     if (e.target.id !== "signupform") return;
     e.preventDefault();
     var fd = new FormData(e.target);
-    st.signup.name = fd.get("name") || ""; st.signup.mobile = fd.get("mobile") || "";
-    A.signup(st.signup.name, st.signup.mobile, fd.get("website") || "").then(function () { st.signup.done = true; renderSignup(); }, function (er) { st.signup.err = er.message; renderSignup(); });
+    st.signup.name = fd.get("name") || ""; st.signup.mobile = fd.get("mobile") || ""; st.signup.email = fd.get("email") || "";
+    A.signup(st.signup.name, st.signup.mobile, fd.get("website") || "", st.signup.email).then(function () { st.signup.done = true; renderSignup(); }, function (er) { st.signup.err = er.message; renderSignup(); });
   });
   document.addEventListener("keydown", function (e) {
     if (!st.pinFor || !document.querySelector(".pin-card")) return;
@@ -445,14 +446,14 @@
     }
     function pendCard(c) {
       return '<div class="crewcard pending"><div class="pav" style="background:' + c.colour + '">' + esc(c.name[0].toUpperCase()) + '</div>' +
-        '<div class="cinfo"><div class="nm">' + esc(c.name) + ' <span class="rolebadge pend">Pending</span></div><div class="em">' + esc(c.mobile || "") + '</div><div class="lu">Wants to join as crew</div></div>' +
+        '<div class="cinfo"><div class="nm">' + esc(c.name) + ' <span class="rolebadge pend">Pending</span></div><div class="em">' + esc(c.mobile || "") + (c.email ? "<br>" + esc(c.email) : "") + '</div><div class="lu">Wants to join as crew</div></div>' +
         '<div class="pacts"><button class="okbtn" data-approve="' + c.id + '">Approve</button><button class="rmbtn" data-reject="' + c.id + '">Reject</button></div></div>';
     }
     app.innerHTML = '<div class="admin">' + headHtml("Manage team") + tabsHtml("crew") +
       '<div class="clist-head"><div><h2>Team (' + team.length + ')</h2><p>Everyone picks their name and sets their own availability. Add or remove crew, the PA and clients here. No emails are sent.</p></div><button class="addcrew" data-addcrew>+ Add person</button></div>' +
       (waiting.length ? '<div class="clist-head sub"><div><h2>Waiting for approval (' + waiting.length + ')</h2><p>New people who tapped “I’m new, add me”. Approve to add them as crew. They never become a manager this way.</p></div></div><div class="clist">' + waiting.map(pendCard).join("") + "</div>" : "") +
       '<div class="clist">' + (team.map(card).join("") || '<div class="empty">No crew yet.</div>') + "</div>" +
-      '<div class="clist-head sub"><div><h2>Clients (' + clients.length + ')</h2><p>Existing clients who’ve done onboarding. They pick their company on the client booking page to see free times and request shoots.</p></div></div>' +
+      '<div class="clist-head sub"><div><h2>Clients (' + clients.length + ')</h2><p>Clients type their own name, company, phone and email on the booking page, so you don’t need to add them here.</p></div></div>' +
       '<div class="clist">' + (clients.map(card).join("") || '<div class="empty">No clients yet. Tap “+ Add person” and choose Client.</div>') + "</div>" +
       (gone.length ? '<div class="clist-head sub"><h2>Removed (' + gone.length + ')</h2></div><div class="clist">' + gone.map(card).join("") + "</div>" : "") + "</div>";
   }
@@ -548,6 +549,7 @@
     var h = '<div class="grab"></div><div class="sheethead"><div><h2>' + (pend ? "Review request" : "Shoot details") + '</h2><div class="sub">' + esc(b.client_company || b.client_name) + " · requested by " + esc(b.client_name) + '</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>' +
       '<div class="rvbody">' + drow("When", esc(longDate(b.date)) + "<br>" + esc(slotLabel({ start: b.start_min, end: b.start_min + b.length_min }))) + drow("Shoot", esc(b.shoot_type) + " · " + hrs(b.length_min)) +
       drow("Site", esc(b.site_address)) + drow("Travel", "about " + b.travel_min + " min each way (crew time held " + esc(tm(b.start_min - b.travel_min)) + "–" + esc(tm(b.start_min + b.length_min + b.travel_min)) + ")") +
+      drow("Client", esc(b.client_name) + (b.client_company ? " · " + esc(b.client_company) : "") + (b.client_phone ? '<br><a href="tel:' + esc(String(b.client_phone).replace(/[^\d+]/g, "")) + '">' + esc(b.client_phone) + "</a>" : "") + (b.contact_email ? '<br><a href="mailto:' + esc(b.contact_email) + '">' + esc(b.contact_email) + "</a>" : "")) +
       drow("On site", esc(b.contact_name) + (phone ? ' · <a href="tel:' + esc(phone) + '">' + esc(b.contact_phone) + "</a>" : "")) +
       drow("Induction / PPE", esc(b.induction_notes)) + drow("Parking / access", esc(b.access_notes)) + drow("Notes", esc(b.notes)) +
       (b.status === "confirmed" ? drow("Crew", esc(crewName(b.crew_id))) : "") + (b.status === "declined" ? drow("Declined", esc(b.decline_reason || "No reason given")) : "") + "</div>";
