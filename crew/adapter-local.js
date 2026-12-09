@@ -207,12 +207,12 @@
     var t = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date()), d = new Date(t + "T00:00:00Z");
     d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10);
   }
-  function needClient(s) { var p = who(s); if (!p || p.role !== "client" || !p.active) throw new Error("This area is for clients."); return p; }
+  function needClient(s) { var p = s.client ? s.people.filter(function (x) { return x.id === s.client; })[0] : null; if (!p || p.role !== "client" || !p.active) throw new Error("This area is for clients."); return p; }
   function needViewer(s) { var p = who(s); if (!p || !p.active || (p.role !== "admin" && p.role !== "manager")) throw new Error("Only Ken or a manager can do that."); return p; }
   function rej(f) { try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); } }
   function sorted(l) { return l.slice().sort(function (a, b) { return a.date.localeCompare(b.date) || a.start_min - b.start_min; }); }
 
-  A.listBookings = function () { return rej(function () { var s = ens(); needViewer(s); return JSON.parse(JSON.stringify(sorted(s.bookings))); }); };
+  A.listBookings = function () { return rej(function () { var s = ens(); var tm = who(s); if (!tm || !tm.active || tm.role === "client") throw new Error("Please pick your name first."); return JSON.parse(JSON.stringify(sorted(s.bookings))); }); };
   A.confirmBooking = function (id, crewId) {
     return rej(function () {
       var s = ens(), me = needViewer(s), bk = s.bookings.filter(function (b) { return b.id === id; })[0];
@@ -291,4 +291,142 @@
       return sorted(s.bookings.filter(function (b) { return b.client_id === me.id; })).reverse().map(function (b) { var o = Object.assign({}, b); delete o.crew_id; return o; });
     });
   };
+})(window);
+
+// ---- v2.0 OPEN MODE (no login): picker for the team page, company picker for /crew/book/. Mirrors the crew-open Edge Function. ----
+(function (g) {
+  var A = g.CrewAdapter, KEY = "wbm-crew-mock-v1";
+  function rd() { return JSON.parse(localStorage.getItem(KEY) || "null"); }
+  function wr(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+  function st() { var s = rd(); if (!s) { A.resetMock(); s = rd(); } return s; }
+  function mapP(s, c) { var u = s.rows.filter(function (r) { return r.userId === c.id; }).map(function (r) { return r.updatedAt; }).sort().pop(); return Object.assign({}, c, { lastUpdated: u || null }); }
+  var order = { admin: 0, manager: 1, crew: 2 };
+  A.listTeam = function () {
+    var s = st();
+    return Promise.resolve(s.people.filter(function (p) { return p.active && order[p.role] !== undefined; }).sort(function (a, b) { return order[a.role] - order[b.role] || a.name.localeCompare(b.name); }).map(function (c) { return mapP(s, c); }));
+  };
+  A.getSession = function () {
+    var s = st(), p = s.session ? s.people.filter(function (x) { return x.id === s.session; })[0] : null;
+    if (p && (!p.active || order[p.role] === undefined)) { s.session = null; wr(s); p = null; }
+    return Promise.resolve(p ? mapP(s, p) : null);
+  };
+  A.pick = function (id) { var s = st(); s.session = id; wr(s); return Promise.resolve(); };
+  A.clientCompanies = function () {
+    var s = st();
+    return Promise.resolve(s.people.filter(function (p) { return p.role === "client" && p.active; }).map(function (p) { return { id: p.id, name: p.name, company: p.company || p.name }; }).sort(function (a, b) { return a.company.localeCompare(b.company); }));
+  };
+  A.getClient = function () { var s = st(), p = s.client ? s.people.filter(function (x) { return x.id === s.client && x.active && x.role === "client"; })[0] : null; return Promise.resolve(p ? { id: p.id, name: p.name, company: p.company || p.name } : null); };
+  A.setClient = function (id) { var s = st(); s.client = id; wr(s); return Promise.resolve(); };
+  A.clearClient = function () { var s = st(); s.client = null; wr(s); return Promise.resolve(); };
+  var oldAdd = A.addCrew;
+  A.addCrew = function (name, email, role, company) {
+    var s = st(); name = String(name || "").trim();
+    if (!name) return Promise.reject(new Error("Please enter a name."));
+    var same = s.people.filter(function (p) { return p.name.toLowerCase() === name.toLowerCase() && (role !== "client" || (p.company || "").toLowerCase() === String(company || "").trim().toLowerCase()); })[0];
+    if (same && same.active && same.role !== "admin") return Promise.reject(new Error("Someone with that name is already on the list."));
+    return oldAdd(name, same ? same.email : "p" + Date.now().toString(36) + "@no-email.local", role, company);
+  };
+})(window);
+
+// ---- v2.1 OPEN MODE: PIN for Ken + PA, "I'm new, add me" pending crew. Mirrors the crew-open Edge Function (mock only: PINs are kept in plain text in localStorage here, hashed in the real backend). ----
+(function (g) {
+  var A = g.CrewAdapter, KEY = "wbm-crew-mock-v1", TOK = "wbm-crew-pin-token", MAX_WRONG = 5, LOCK_MS = 15 * 60000;
+  function rd() { return JSON.parse(localStorage.getItem(KEY) || "null"); }
+  function wr(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+  function st() { var s = rd(); if (!s) { A.resetMock(); s = rd(); } if (!s.pins) s.pins = { ken: "1234", pa: "5678" }; if (!s.pinFails) s.pinFails = {}; if (!s.tokens) s.tokens = []; return s; }
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} return null; }
+  var isPin = function (p) { return /^\d{4}$/.test(String(p || "")); };
+  var teamRole = { admin: 1, manager: 1 };
+  function find(s, id) { return s.people.filter(function (p) { return p.id === id; })[0]; }
+  function rej(m) { return Promise.reject(new Error(m)); }
+  function checkPin(s, p, pin) {
+    var f = s.pinFails[p.id] || { n: 0, until: 0 };
+    if (f.until > Date.now()) return "Too many wrong tries. Try again in " + Math.ceil((f.until - Date.now()) / 60000) + " min.";
+    if (!s.pins[p.id]) return p.role === "admin" ? "Ken’s PIN isn’t set up yet." : "No PIN set yet. Ask Ken to set one in the Team tab.";
+    if (!isPin(pin) || String(pin) !== s.pins[p.id]) {
+      f.n++;
+      if (f.n >= MAX_WRONG) { f.n = 0; f.until = Date.now() + LOCK_MS; s.pinFails[p.id] = f; wr(s); return "Too many wrong tries. Try again in 15 min."; }
+      s.pinFails[p.id] = f; wr(s);
+      return "Wrong PIN. " + (MAX_WRONG - f.n) + (MAX_WRONG - f.n === 1 ? " try" : " tries") + " left.";
+    }
+    s.pinFails[p.id] = { n: 0, until: 0 }; wr(s); return null;
+  }
+  function unlocked(s, p) { var t = ls(TOK); return !!t && s.tokens.some(function (x) { return x.t === t && x.u === p.id; }); }
+  function gate(p) { // returns error message if this person needs a PIN and hasn't unlocked on this device
+    if (!p || !teamRole[p.role]) return null;
+    return unlocked(st(), p) ? null : "Please enter your PIN.";
+  }
+  function withPin(list) { var s = st(); return list.map(function (p) { return teamRole[p.role] ? Object.assign({}, p, { has_pin: !!s.pins[p.id] }) : p; }); }
+
+  A.pinNeeded = function (p) { return !!p && !!teamRole[p.role] && !unlocked(st(), p); };
+  A.unlock = function (id, pin) {
+    var s = st(), p = find(s, id);
+    if (!p || !p.active || !teamRole[p.role]) return rej("This person doesn’t use a PIN.");
+    var e = checkPin(s, p, pin); if (e) return rej(e);
+    var t = "t" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    s.tokens.push({ t: t, u: id }); wr(s); ls(TOK, t); return Promise.resolve();
+  };
+  A.lock = function () { var s = st(), t = ls(TOK); s.tokens = s.tokens.filter(function (x) { return x.t !== t; }); wr(s); ls(TOK, null); return Promise.resolve(); };
+  A.setPin = function (id, pin) {
+    var s = st(), me = s.session ? find(s, s.session) : null, p = find(s, id), e = gate(me);
+    if (!me || me.role !== "admin") return rej("Only Ken can set PINs.");
+    if (e) return rej(e);
+    if (!p || !p.active || !teamRole[p.role]) return rej("PINs are only for Ken and the PA.");
+    if (!isPin(pin)) return rej("The PIN must be exactly 4 digits.");
+    s.pins[id] = String(pin); s.tokens = s.tokens.filter(function (x) { return x.u !== id; }); wr(s); return Promise.resolve();
+  };
+  A.signup = function (name, mobile, website) {
+    var s = st(); name = String(name || "").trim().replace(/\s+/g, " "); mobile = String(mobile || "").trim();
+    var digits = mobile.replace(/\D/g, "");
+    if (website) return Promise.resolve({ ok: true });
+    if (name.length < 2 || !/^[\p{L}][\p{L} '\-.]*$/u.test(name)) return rej("Please enter your name.");
+    if (digits.length < 8 || digits.length > 15) return rej("Please enter a valid mobile number.");
+    if (s.people.filter(function (p) { return p.pending && !p.active; }).length >= 10) return rej("Too many requests are waiting for approval. Please contact Ken directly.");
+    var same = s.people.filter(function (p) { return p.role !== "client" && p.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (same && (same.active || same.pending)) return rej(same.pending ? "You’ve already asked to join. Ken or the PA will approve you soon." : "That name is already on the list. Go back and tap it.");
+    if (s.people.some(function (p) { return (p.mobile || "").replace(/\D/g, "") === digits && (p.active || p.pending); })) return rej("That mobile number has already asked to join.");
+    s.people.push({ id: "n" + Date.now().toString(36), name: name, mobile: mobile, role: "crew", colour: "#2e9e5b", soft: "#dcf3e4", deep: "#1c6b3d", active: false, pending: true });
+    wr(s); return Promise.resolve({ ok: true });
+  };
+  function decide(id, approve) {
+    var s = st(), me = s.session ? find(s, s.session) : null, p = find(s, id), e = gate(me);
+    if (!me || !teamRole[me.role]) return rej("Only Ken or a manager can do that.");
+    if (e) return rej(e);
+    if (!p || !p.pending || p.active || p.role !== "crew") return rej("That request is no longer waiting.");
+    if (approve) { p.active = true; p.pending = false; } else s.people = s.people.filter(function (x) { return x.id !== id; });
+    wr(s); return Promise.resolve();
+  }
+  A.approvePerson = function (id) { return decide(id, true); };
+  A.rejectPerson = function (id) { return decide(id, false); };
+
+  // PIN gate on every admin/manager call
+  ["listBookings", "confirmBooking", "declineBooking", "getSettings", "saveSettings", "removeCrew"].forEach(function (k) {
+    var orig = A[k];
+    A[k] = function () { var s = st(), me = s.session ? find(s, s.session) : null, e = gate(me); if (e) return rej(e); return orig.apply(A, arguments); };
+  });
+  var origList = A.listCrew;
+  A.listCrew = function (opts) {
+    if (opts && opts.manage) { var s = st(), me = s.session ? find(s, s.session) : null, e = gate(me); if (e) return rej(e); }
+    return origList.apply(A, arguments).then(withPin);
+  };
+  var origTeam = A.listTeam;
+  A.listTeam = function () { return origTeam.apply(A, arguments).then(withPin); };
+  var origAdd = A.addCrew;
+  A.addCrew = function (name, email, role, company, pin) {
+    var s = st(), me = s.session ? find(s, s.session) : null, e = gate(me);
+    if (e) return rej(e);
+    if (role === "manager") {
+      if (!me || me.role !== "admin") return rej("Only Ken can make someone a manager.");
+      var existing = s.people.filter(function (p) { return p.role === "manager" && p.name.toLowerCase() === String(name || "").trim().toLowerCase(); })[0];
+      if (!pin && !(existing && s.pins[existing.id])) return rej("Set a 4-digit PIN for the manager.");
+      if (pin && !isPin(pin)) return rej("The PIN must be exactly 4 digits.");
+    }
+    return origAdd.call(A, name, email, role, company).then(function (r) {
+      if (role === "manager" && pin) { var s2 = st(), p = s2.people.filter(function (x) { return x.role === "manager" && x.name.toLowerCase() === String(name).trim().toLowerCase(); })[0]; if (p) { s2.pins[p.id] = String(pin); s2.tokens = s2.tokens.filter(function (x) { return x.u !== p.id; }); wr(s2); } }
+      return r;
+    });
+  };
+  // A remembered pick of Ken/PA is only honoured if this device has unlocked them
+  var origSession = A.getSession;
+  A.getSession = function () { return origSession.apply(A, arguments).then(function (p) { if (p && teamRole[p.role] && !unlocked(st(), p)) return null; return p; }); };
 })(window);

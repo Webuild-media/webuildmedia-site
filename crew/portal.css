@@ -368,3 +368,43 @@ body.lock{overflow:hidden}
 .tver{text-align:center;font-size:11.5px;color:var(--muted);margin-top:10px}
 .tline{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px;font-size:13px;color:var(--muted);font-weight:600}
 .tlink{font-weight:800;color:var(--orange-deep);text-decoration:underline;font-size:13.5px}
+
+/* ---- v2.0 open mode: who-are-you picker, client company picker ---- */
+.whosel{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted-d)}
+.whosel select{height:36px;border-radius:10px;border:1px solid var(--char3);background:var(--char2);color:#fff;font-size:14px;font-weight:700;padding:0 8px;max-width:160px}
+.ahead .whosel{color:var(--muted)}
+.ahead .whosel select{background:#fff;color:var(--char);border:1px solid var(--line)}
+.topbar .tabs{margin-top:14px;background:var(--char2);border-color:var(--char3)}
+.topbar .tabs button{color:#d5d7db}
+.topbar .tabs button.on{background:#fff;color:var(--char)}
+.topbar .row>div{display:flex;align-items:center;gap:8px}
+.picklist{display:flex;flex-direction:column;gap:8px;margin-top:18px}
+.pickp{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;border:2px solid var(--line);border-radius:14px;padding:8px 14px;background:#fff;font-size:17px;font-weight:700;text-align:left;color:var(--char)}
+.pickp:active,.pickp:hover{border-color:var(--orange)}
+.pickp small{margin-left:auto;font-size:12px;font-weight:700;color:var(--muted)}
+.pickp .pav{width:34px;height:34px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.pickfoot{margin-top:18px;font-size:13px}
+.pickfoot a{color:var(--orange-deep);font-weight:700}
+@media (max-width:480px){.whosel span{display:none}.whosel select{max-width:130px}}
+
+/* ---- v2.1 PIN pad, I'm new form, pending people ---- */
+.pindots{display:flex;justify-content:center;gap:16px;margin:22px 0 18px}
+.pindots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--char);display:block}
+.pindots i.on{background:var(--char)}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pinpad button{height:62px;border-radius:16px;background:var(--paper);font-size:26px;font-weight:700;color:var(--char)}
+.pinpad button:active{background:var(--orange-soft)}
+.pin-card .err{text-align:center}
+.pin-card .clear,.card .clear{display:block;margin:14px auto 0}
+.newbtn{display:block;width:100%;margin-top:14px;height:52px;border-radius:14px;border:2px dashed var(--orange);color:var(--orange-deep);font-weight:800;font-size:16px;background:#fff}
+.lockbtn{font-size:12px;font-weight:700;color:var(--muted);background:#fff;border:1px solid var(--line);border-radius:999px;padding:7px 10px;white-space:nowrap}
+.topbar .lockbtn{background:var(--char2);color:#fff;border-color:var(--char3)}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.tickbig{width:56px;height:56px;border-radius:50%;background:#2e9e5b;color:#fff;font-size:30px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:16px 0 4px}
+.pacts{display:flex;flex-direction:column;gap:6px;align-items:stretch;flex:none}
+.okbtn,.pinbtn{height:40px;padding:0 14px;border-radius:12px;font-weight:700;font-size:14px;background:var(--char);color:#fff}
+.pinbtn{background:#fff;color:var(--char);border:2px solid var(--char)}
+.crewcard.pending{border:2px solid var(--orange);box-shadow:none}
+.rolebadge.pend{background:var(--orange-soft);color:var(--orange-deep)}
+.login .field{margin-top:14px;text-align:left}
+@media (max-width:480px){.lockbtn{padding:6px 8px}}
