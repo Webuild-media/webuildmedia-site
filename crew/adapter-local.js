@@ -65,7 +65,10 @@
   var SEED_PEOPLE = [
     { id: "ken", name: "Ken", email: "ken@webuildmedia.com.au", role: "admin", colour: "#1c1e22", active: true },
     { id: "rico", name: "Rico", email: "rico@example.com", role: "crew", colour: "#f26b1d", soft: "#fde7d8", deep: "#c8500c", active: true },
-    { id: "marko", name: "Marko", email: "marko@example.com", role: "crew", colour: "#2f6fe4", soft: "#dfe9fb", deep: "#1f4fb0", active: true }
+    { id: "marko", name: "Marko", email: "marko@example.com", role: "crew", colour: "#2f6fe4", soft: "#dfe9fb", deep: "#1f4fb0", active: true },
+    { id: "pa", name: "PA", email: "pa@example.com", role: "manager", colour: "#6b6f76", soft: "#ececee", deep: "#3d4046", active: true },
+    { id: "hartley", name: "Jo Hartley", email: "jo@hartleyhomes.example", role: "client", company: "Hartley Homes", colour: "#8b5cf6", active: true },
+    { id: "apex", name: "Sam Nguyen", email: "sam@apexconstructions.example", role: "client", company: "Apex Constructions", colour: "#0d9488", active: true }
   ];
   var PALETTE = [
     { colour: "#2e9e5b", soft: "#dcf3e4", deep: "#1c6b3d" },
@@ -101,23 +104,191 @@
     return Promise.resolve(withUpdated(s, all));
   };
   // Real build: calls the crew-admin Edge Function (action 'invite'), which invites the email and creates the profile.
-  A.addCrew = function (name, email) {
+  function me() { var s = people(); return s.session ? find(s, s.session) : null; }
+  // Managers may only add / restore CREW. Only the admin can add or restore a manager (mirrors crew-admin v3).
+  A.addCrew = function (name, email, role, company) {
+    var caller = me(), want = role === "manager" || role === "client" ? role : "crew";
+    company = String(company || "").trim();
+    if (want === "manager" && (!caller || caller.role !== "admin")) return Promise.reject(new Error("Only Ken can make someone a manager."));
     var s = people(); name = String(name || "").trim(); email = String(email || "").trim().toLowerCase();
     if (!name) return Promise.reject(new Error("Please enter a name."));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return Promise.reject(new Error("Please enter a valid email address."));
+    if (want === "client" && !company) return Promise.reject(new Error("Please enter the client’s company."));
     var same = s.people.filter(function (p) { return p.email === email; })[0];
-    if (same && same.active) return Promise.reject(new Error("Someone with that email is already in the crew."));
-    if (same) { same.active = true; same.name = name; save(s); return Promise.resolve(Object.assign({}, same, { restored: true })); }
+    if (same && same.role === "admin") return Promise.reject(new Error("That is Ken’s admin account."));
+    if (same && same.active) return Promise.reject(new Error("Someone with that email is already on the list."));
+    if (same) {
+      if (same.role === "manager" && (!caller || caller.role !== "admin")) return Promise.reject(new Error("Only Ken can add a manager back."));
+      same.active = true; same.name = name; same.role = want; same.company = want === "client" ? company : undefined; save(s); return Promise.resolve(Object.assign({}, same, { restored: true }));
+    }
     var c = PALETTE[s.people.filter(function (p) { return p.role === "crew"; }).length % PALETTE.length];
-    var p = { id: "u" + Date.now().toString(36), name: name, email: email, role: "crew", colour: c.colour, soft: c.soft, deep: c.deep, active: true, invitedAt: new Date().toISOString() };
+    var p = { id: "u" + Date.now().toString(36), name: name, email: email, role: want, company: want === "client" ? company : undefined, colour: c.colour, soft: c.soft, deep: c.deep, active: true, invitedAt: new Date().toISOString() };
     s.people.push(p); save(s);
     return Promise.resolve(Object.assign({}, p));
   };
   // Soft remove: active=false, past availability kept but hidden. Real build: Edge Function also bans the auth user.
   A.removeCrew = function (id) {
     var s = people(), p = find(s, id);
-    if (!p || p.role !== "crew") return Promise.reject(new Error("Crew member not found."));
+    var caller = me();
+    if (!p || !p.active) return Promise.reject(new Error("Person not found."));
+    if (p.role === "admin") return Promise.reject(new Error("Ken’s admin account can’t be removed."));
+    if (caller && p.id === caller.id) return Promise.reject(new Error("You can’t remove yourself."));
+    if (p.role === "manager" && (!caller || caller.role !== "admin")) return Promise.reject(new Error("Only Ken can remove a manager."));
     p.active = false; if (s.session === id) s.session = null; save(s);
     return Promise.resolve();
+  };
+})(window);
+
+// ---- v1.1: Manage crew lists crew + managers + the admin (calendar still uses crew only) ----
+(function (g) {
+  var A = g.CrewAdapter;
+  var base = A.listCrew;
+  A.listCrew = function (opts) {
+    if (!(opts && opts.manage)) return base(opts);
+    var s = JSON.parse(localStorage.getItem("wbm-crew-mock-v1") || "null");
+    if (!s) { A.resetMock(); s = JSON.parse(localStorage.getItem("wbm-crew-mock-v1")); }
+    var order = { admin: 0, manager: 1, crew: 2, client: 3 };
+    var all = s.people.slice().sort(function (a, b) { return order[a.role] - order[b.role]; });
+    if (!opts.includeInactive) all = all.filter(function (p) { return p.active; });
+    return Promise.resolve(all.map(function (c) {
+      var u = s.rows.filter(function (r) { return r.userId === c.id; }).map(function (r) { return r.updatedAt; }).sort().pop();
+      return Object.assign({}, c, { lastUpdated: u || null });
+    }));
+  };
+})(window);
+
+// ---- v1.2: client role, booking requests, travel settings (mock). Same behaviour as the crew-client / crew-admin Edge Functions. ----
+// Uses booklogic.js (CrewBook), the same file the real functions use.
+(function (g) {
+  var A = g.CrewAdapter, KEY = "wbm-crew-mock-v1", B = g.CrewBook;
+  function rd() { return JSON.parse(localStorage.getItem(KEY) || "null"); }
+  function wr(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+  function iso(daysAgo) { return new Date(Date.now() - daysAgo * 86400000).toISOString(); }
+  var TRAVEL = { bases: [{ name: "Craigieburn VIC 3064", lat: -37.5995, lng: 144.9442 }, { name: "Melbourne CBD VIC 3000", lat: -37.8136, lng: 144.9631 }], flat_minutes: 60, factor: 1.4, speed_kmh: 45, buffer_min: 10, geocode: true };
+  // Mock stand-in for the free OpenStreetMap lookup the real function uses: a few Melbourne suburbs.
+  var SUBURBS = { "craigieburn": [-37.5995, 144.9442], "melbourne": [-37.8136, 144.9631], "brunswick": [-37.7667, 144.9603], "richmond": [-37.823, 144.998], "footscray": [-37.8, 144.9],
+    "preston": [-37.739, 145.001], "hawthorn": [-37.822, 145.036], "werribee": [-37.9, 144.66], "epping": [-37.65, 145.02], "sunbury": [-37.579, 144.726], "doncaster": [-37.785, 145.125],
+    "box hill": [-37.819, 145.121], "frankston": [-38.144, 145.123], "pakenham": [-38.07, 145.485], "point cook": [-37.914, 144.752], "williamstown": [-37.857, 144.897],
+    "st kilda": [-37.867, 144.981], "essendon": [-37.751, 144.915], "mickleham": [-37.533, 144.886], "wollert": [-37.613, 145.023] };
+  function geo(addr) {
+    var a = String(addr || "").toLowerCase(), best = null;
+    Object.keys(SUBURBS).forEach(function (k) { if (a.indexOf(k) >= 0 && (!best || k.length > best.length)) best = k; });
+    return best ? { lat: SUBURBS[best][0], lng: SUBURBS[best][1], suburb: best.replace(/\b\w/g, function (c) { return c.toUpperCase(); }) } : null;
+  }
+  function seedBookings() {
+    function bk(o) { return Object.assign({ travel_min: 30, induction_notes: "", access_notes: "", notes: "", crew_id: null, decline_reason: null, decided_at: null }, o); }
+    return [
+      bk({ id: "b1", status: "confirmed", date: "2026-12-15", start_min: 540, length_min: 120, travel_min: 30, shoot_type: "Progress update", site_address: "14 Glenlyon Rd, Brunswick VIC 3056", suburb: "Brunswick", client_id: "hartley", client_name: "Jo Hartley", client_company: "Hartley Homes", contact_name: "Dean (site manager)", contact_phone: "0412 555 019", induction_notes: "White card + hi-vis", access_notes: "Park on Glenlyon Rd", crew_id: "rico", created_at: iso(6), decided_at: iso(5) }),
+      bk({ id: "b2", status: "pending", date: "2026-12-18", start_min: 870, length_min: 90, travel_min: 20, shoot_type: "Client testimonial", site_address: "52 Church St, Richmond VIC 3121", suburb: "Richmond", client_id: "hartley", client_name: "Jo Hartley", client_company: "Hartley Homes", contact_name: "Jo Hartley", contact_phone: "0411 555 201", notes: "Owner interview on the finished kitchen", created_at: iso(1) }),
+      bk({ id: "b3", status: "declined", date: "2026-12-12", start_min: 600, length_min: 60, travel_min: 30, shoot_type: "Social reels", site_address: "3 Park Ln, Preston VIC 3072", suburb: "Preston", client_id: "hartley", client_name: "Jo Hartley", client_company: "Hartley Homes", contact_name: "Jo Hartley", contact_phone: "0411 555 201", decline_reason: "Crew are booked on another job that day. Try the following week.", created_at: iso(4), decided_at: iso(3) }),
+      bk({ id: "b4", status: "pending", date: "2027-01-14", start_min: 540, length_min: 180, travel_min: 30, shoot_type: "Completion / handover", site_address: "8 Cooper St, Epping VIC 3076", suburb: "Epping", client_id: "apex", client_name: "Sam Nguyen", client_company: "Apex Constructions", contact_name: "Sam Nguyen", contact_phone: "0422 555 330", induction_notes: "Site induction on arrival, steel caps", access_notes: "Gate code 4471, park inside the fence", notes: "Handover is the next day. Need drone shots of the street frontage.", created_at: iso(0.2) }),
+      bk({ id: "b5", status: "confirmed", date: "2027-01-13", start_min: 480, length_min: 180, travel_min: 30, shoot_type: "Drone", site_address: "27 Ferry Rd, Williamstown VIC 3016", suburb: "Williamstown", client_id: "hartley", client_name: "Jo Hartley", client_company: "Hartley Homes", contact_name: "Dean (site manager)", contact_phone: "0412 555 019", crew_id: "marko", created_at: iso(8), decided_at: iso(7) })
+    ];
+  }
+  function ens() {
+    var s = rd(); if (!s) { A.resetMock(); s = rd(); }
+    if (!s.bookings) s.bookings = seedBookings();
+    if (!s.settings) s.settings = { travel: JSON.parse(JSON.stringify(TRAVEL)) };
+    wr(s); return s;
+  }
+  var oldReset = A.resetMock;
+  A.resetMock = function () { var r = oldReset(); var s = rd(); if (s) { delete s.bookings; delete s.settings; wr(s); } ens(); return Promise.resolve(r); };
+
+  function who(s) { return s.session ? s.people.filter(function (p) { return p.id === s.session; })[0] : null; }
+  function ivsOf(r) { return !r || r.kind === "na" ? [] : r.kind === "allday" ? [[360, 1260]] : r.slots.map(function (x) { return [x.start, x.end]; }); }
+  function crewDay(s, date) {
+    return s.people.filter(function (p) { return p.role === "crew" && p.active; }).map(function (c) {
+      var ivs = []; s.rows.filter(function (r) { return r.userId === c.id && r.date === date; }).forEach(function (r) { ivs = ivs.concat(ivsOf(r)); });
+      return { id: c.id, ivs: ivs };
+    });
+  }
+  function free(s, date) { return B.applyBookings(crewDay(s, date), s.bookings.filter(function (b) { return b.date === date; })); }
+  function tomorrow() {
+    var t = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date()), d = new Date(t + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10);
+  }
+  function needClient(s) { var p = who(s); if (!p || p.role !== "client" || !p.active) throw new Error("This area is for clients."); return p; }
+  function needViewer(s) { var p = who(s); if (!p || !p.active || (p.role !== "admin" && p.role !== "manager")) throw new Error("Only Ken or a manager can do that."); return p; }
+  function rej(f) { try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); } }
+  function sorted(l) { return l.slice().sort(function (a, b) { return a.date.localeCompare(b.date) || a.start_min - b.start_min; }); }
+
+  A.listBookings = function () { return rej(function () { var s = ens(); needViewer(s); return JSON.parse(JSON.stringify(sorted(s.bookings))); }); };
+  A.confirmBooking = function (id, crewId) {
+    return rej(function () {
+      var s = ens(), me = needViewer(s), bk = s.bookings.filter(function (b) { return b.id === id; })[0];
+      if (!bk || bk.status !== "pending") throw new Error("That request is no longer pending.");
+      var fr = B.applyBookings(crewDay(s, bk.date), s.bookings.filter(function (b) { return b.date === bk.date; }), bk.id);
+      if (B.assignable(fr, bk).indexOf(crewId) < 0) throw new Error("That crew member isn’t free for the whole time (including travel). Pick someone else.");
+      bk.status = "confirmed"; bk.crew_id = crewId; bk.decided_at = new Date().toISOString(); wr(s);
+    });
+  };
+  A.declineBooking = function (id, reason) {
+    return rej(function () {
+      var s = ens(); needViewer(s); var bk = s.bookings.filter(function (b) { return b.id === id; })[0];
+      if (!bk || bk.status !== "pending") throw new Error("That request is no longer pending.");
+      bk.status = "declined"; bk.decline_reason = String(reason || "").trim() || null; bk.decided_at = new Date().toISOString(); wr(s);
+    });
+  };
+  A.getSettings = function () { return rej(function () { var s = ens(); needViewer(s); return JSON.parse(JSON.stringify(s.settings.travel)); }); };
+  A.saveSettings = function (t) {
+    return rej(function () {
+      var s = ens(), me = needViewer(s); if (me.role !== "admin") throw new Error("Only Ken can change settings.");
+      var prev = s.settings.travel, bases = [];
+      (t.bases || []).forEach(function (b) {
+        var nm = String(b.name || "").trim(); if (!nm) return;
+        var known = prev.bases.filter(function (x) { return x.name === nm; })[0];
+        if (known) { bases.push(known); return; }
+        var g2 = geo(nm); if (!g2) throw new Error("Couldn’t find “" + nm + "”. Try suburb, state and postcode, e.g. “Craigieburn VIC 3064”.");
+        bases.push({ name: nm, lat: g2.lat, lng: g2.lng });
+      });
+      function num(v, d, lo, hi) { var x = +v; return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; }
+      s.settings.travel = { bases: bases, flat_minutes: num(t.flat_minutes, 60, 15, 180), factor: num(t.factor, 1.4, 1, 2.5), speed_kmh: num(t.speed_kmh, 45, 20, 90), buffer_min: num(t.buffer_min, 10, 0, 60), geocode: t.geocode !== false };
+      wr(s); return s.settings.travel;
+    });
+  };
+  A.clientOverview = function (from, to) {
+    return rej(function () {
+      var s = ens(); needClient(s); var t = tomorrow(), out = [], dates = {};
+      s.rows.forEach(function (r) { if (r.date >= (from > t ? from : t) && r.date <= to) dates[r.date] = 1; });
+      Object.keys(dates).sort().forEach(function (d) {
+        var w = B.windows(free(s, d)).filter(function (x) { return x[1] - x[0] >= 60; }).map(function (x) { return { start: x[0], end: x[1] }; });
+        if (w.length) out.push({ date: d, windows: w });
+      });
+      return out;
+    });
+  };
+  function travel(s, address) { var c = s.settings.travel, g2 = c.geocode === false ? null : geo(address); return { t: B.travelFor(g2, c), suburb: g2 ? g2.suburb : B.suburbOf(address) }; }
+  A.clientSlots = function (q) {
+    return rej(function () {
+      var s = ens(); needClient(s);
+      if (!q.date || q.date < tomorrow()) throw new Error("Pick a date from tomorrow onwards.");
+      if (!(q.length_min >= 30)) throw new Error("Pick a shoot length.");
+      if (String(q.address || "").trim().length < 8) throw new Error("Enter the full site address (street, suburb, postcode).");
+      var tr = travel(s, q.address).t;
+      return { travel_min: tr.minutes, mode: tr.mode, starts: B.startOptions(free(s, q.date), q.length_min, tr.minutes) };
+    });
+  };
+  var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Other"];
+  A.clientRequest = function (f) {
+    return rej(function () {
+      var s = ens(), me = needClient(s);
+      if (f.terms_accepted !== true || f.terms_version !== "2026-12-09") throw new Error("Please read and agree to the booking terms before sending your request.");
+      if (TYPES.indexOf(f.shoot_type) < 0) throw new Error("Pick a shoot type.");
+      if (!String(f.contact_name || "").trim() || String(f.contact_phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter the on-site contact’s name and phone.");
+      if (String(f.site_address || "").trim().length < 8) throw new Error("Enter the full site address.");
+      if (s.bookings.filter(function (b) { return b.client_id === me.id && b.status === "pending"; }).length >= 5) throw new Error("You already have several requests waiting. We’ll confirm those first.");
+      var tr = travel(s, f.site_address);
+      if (B.startOptions(free(s, f.date), +f.length_min, tr.t.minutes).indexOf(+f.start_min) < 0) throw new Error("That time was just taken. Please pick another start time.");
+      var bk = { id: "b" + Date.now().toString(36), status: "pending", date: f.date, start_min: +f.start_min, length_min: +f.length_min, travel_min: tr.t.minutes, shoot_type: f.shoot_type, site_address: String(f.site_address).trim(), suburb: tr.suburb,
+        client_id: me.id, client_name: me.name, client_company: me.company || "", contact_name: String(f.contact_name).trim(), contact_phone: String(f.contact_phone).trim(),
+        induction_notes: f.induction_notes || "", access_notes: f.access_notes || "", notes: f.notes || "", crew_id: null, decline_reason: null, created_at: new Date().toISOString(), decided_at: null, terms_version: "2026-12-09", terms_accepted_at: new Date().toISOString() };
+      s.bookings.push(bk); wr(s); return { ok: true, id: bk.id };
+    });
+  };
+  A.clientMine = function () {
+    return rej(function () {
+      var s = ens(), me = needClient(s);
+      return sorted(s.bookings.filter(function (b) { return b.client_id === me.id; })).reverse().map(function (b) { var o = Object.assign({}, b); delete o.crew_id; return o; });
+    });
   };
 })(window);

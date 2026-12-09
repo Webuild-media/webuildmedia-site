@@ -2,7 +2,7 @@
   var A = window.CrewAdapter, app = document.getElementById("app"), mockbar = document.getElementById("mockbar");
   var TZ = "Australia/Melbourne", MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   var DOWL = ["MON","TUE","WED","THU","FRI","SAT","SUN"], DAYN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-  var st = { user: null, crew: [], ym: null, rows: [], sel: null, filter: "all", draft: null };
+  var st = { user: null, crew: [], ym: null, rows: [], sel: null, filter: "all", draft: null, bookings: [], tab: "cal", review: null, setForm: null };
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function ds(y, m, d) { return y + "-" + pad(m + 1) + "-" + pad(d); }
@@ -38,7 +38,7 @@
     if (!A.isMock) { mockbar.hidden = true; mockbar.innerHTML = ""; return; }
     mockbar.hidden = false;
     mockbar.innerHTML = "MOCK ONLY – not real login. Sign in as: " +
-      ["marko", "rico", "ken"].map(function (id) { return '<button data-as="' + id + '" class="' + (st.user && st.user.id === id ? "on" : "") + '">' + id[0].toUpperCase() + id.slice(1) + "</button>"; }).join("") +
+      ["marko", "rico", "pa", "ken", "hartley", "apex"].map(function (id) { return '<button data-as="' + id + '" class="' + (st.user && st.user.id === id ? "on" : "") + '">' + id[0].toUpperCase() + id.slice(1) + "</button>"; }).join("") +
       '<button data-reset>Reset sample data</button>';
   }
   mockbar.addEventListener("click", function (e) {
@@ -51,7 +51,7 @@
     closeSheets();
     Promise.all([A.getSession(), A.listCrew()]).then(function (r) {
       var blocked = !!(r[0] && r[0].blocked);
-      st.user = blocked ? null : r[0]; st.crew = r[1]; st.sel = null; st.filter = "all"; st.adminTab = false; st.form = null;
+      st.user = blocked ? null : r[0]; st.crew = r[1]; st.sel = null; st.filter = "all"; st.tab = "cal"; st.form = null; st.review = null;
       var t = ymOf(todayStr()); st.ym = st.ym || t;
       renderMockbar();
       if (!st.user) return renderLogin(blocked);
@@ -59,10 +59,28 @@
     });
   }
   function load() {
-    var r = monthRange(), ids = st.user.role === "admin" ? st.crew.map(function (c) { return c.id; }) : [st.user.id];
-    return A.getAvailability(ids, r[0], r[1]).then(function (rows) { st.rows = rows; return A.listCrew(); }).then(function (c) { st.crew = c; });
+    if (st.user.role === "client") return Promise.resolve();
+    var r = monthRange(), ids = isViewer() ? st.crew.map(function (c) { return c.id; }) : [st.user.id];
+    return A.getAvailability(ids, r[0], r[1]).then(function (rows) { st.rows = rows; return A.listCrew(); }).then(function (c) { st.crew = c; return isViewer() ? A.listBookings().then(function (b) { st.bookings = b; }) : null; });
   }
-  function render() { if (st.user.role !== "admin") return renderCrew(); if (st.adminTab) return renderCrewList(); renderAdmin(); }
+  function isViewer() { return !!st.user && (st.user.role === "admin" || st.user.role === "manager"); }
+  function isAdmin() { return !!st.user && st.user.role === "admin"; }
+  function initials(n) { return String(n || "?").trim().split(/\s+/).map(function (w) { return w[0]; }).join("").slice(0, 2).toUpperCase(); }
+  function canManage(c) { // who may the signed-in user remove / add back?
+    if (!c.active && c.role === "admin") return false;
+    if (st.user && c.id === st.user.id) return false;
+    if (c.role === "admin") return false;
+    if (c.role === "manager") return isAdmin();
+    return isViewer();
+  }
+  function render() {
+    if (st.user.role === "client") return window.CrewClientUI.show(st.user);
+    if (!isViewer()) return renderCrew();
+    if (st.tab === "crew") return renderCrewList();
+    if (st.tab === "req") return renderRequests();
+    if (st.tab === "set" && isAdmin()) return renderSettings();
+    renderAdmin();
+  }
 
   function renderLogin(blocked) {
     var real = !A.isMock;
@@ -114,10 +132,23 @@
   }
   function go(k) { shiftMonth(k); load().then(render); }
 
+  // Quick picks (stored as kind 'hours' with one slot, so the bot feed and client view stay simple)
+  var PRESETS = [
+    { id: "am", label: "Half day AM", desc: "7am – 12pm", start: 420, end: 720 },
+    { id: "pm", label: "Half day PM", desc: "12pm – 5pm", start: 720, end: 1020 },
+    { id: "full", label: "Full day", desc: "7am – 5pm", start: 420, end: 1020 }
+  ];
+  function presetOf(dr) {
+    if (dr.kind !== "hours" || dr.custom || dr.slots.length !== 1) return null;
+    var p = PRESETS.filter(function (x) { return x.start === dr.slots[0].start && x.end === dr.slots[0].end; })[0];
+    return p ? p.id : null;
+  }
+  function isCustom(dr) { return dr.kind === "hours" && !presetOf(dr); }
+
   function openPick(date) {
     var rec = byDay()[date + "|" + st.user.id];
     st.sel = date; markSel();
-    st.draft = rec ? { kind: rec.kind, slots: rec.slots.map(function (s) { return { start: s.start, end: s.end }; }), had: true } : { kind: "hours", slots: [{ start: 420, end: 780 }], had: false };
+    st.draft = rec ? { kind: rec.kind, slots: rec.slots.map(function (s) { return { start: s.start, end: s.end }; }), had: true, custom: !!rec.custom } : { kind: "hours", slots: [{ start: 420, end: 1020 }], had: false };
     if (!st.draft.slots.length) st.draft.slots = [{ start: 420, end: 780 }];
     drawPick(); scrim.classList.add("open"); sheet.classList.add("open"); lockBody(true);
   }
@@ -137,8 +168,12 @@
   function drawPick() {
     var dr = st.draft, date = st.sel, hoursMode = dr.kind === "hours", err = hoursMode ? validate(dr.slots) : "", total = dr.slots.reduce(function (a, s) { return a + Math.max(0, s.end - s.start); }, 0);
     var h = '<div class="grab"></div><div class="sheethead"><div><h2>' + shortDate(date) + '</h2><div class="sub">When are you free to shoot?</div></div><button class="close" data-close aria-label="Close">✕</button></div>' +
-      '<button class="alldayrow" data-allday><div><div class="t">All day</div><div class="d">Free the whole day</div></div><span class="toggle' + (dr.kind === "allday" ? " on" : "") + '"></span></button>';
-    if (hoursMode) {
+      '<div class="presets" role="group" aria-label="Quick pick">' + PRESETS.map(function (p) {
+        return '<button type="button" class="preset' + (presetOf(dr) === p.id ? " on" : "") + '" data-preset="' + p.id + '"><span class="t">' + p.label + '</span><span class="d">' + p.desc + "</span></button>";
+      }).join("") + "</div>" +
+      (dr.kind === "allday" ? '<div class="legacy">Saved earlier as “All day”. Pick an option to change it.</div>' : "") +
+      '<button type="button" class="customrow" data-custom aria-expanded="' + (isCustom(dr) ? "true" : "false") + '"><span>Custom hours</span><span class="chev">' + (isCustom(dr) ? "▲" : "▼") + "</span></button>";
+    if (hoursMode && isCustom(dr)) {
       dr.slots.forEach(function (s, i) {
         h += (i ? '<div class="splitblk"></div>' : "") + '<div class="trow"><div class="tfield"><label>From</label><select data-i="' + i + '" data-f="start">' + opts(s.start, 360, 1260) + '</select></div><div class="dash">–</div>' +
           '<div class="tfield"><label>To</label><select data-i="' + i + '" data-f="end">' + opts(s.end, 390, 1320) + "</select></div>" + (dr.slots.length > 1 ? '<button class="rm" data-rm="' + i + '" aria-label="Remove time">✕</button>' : "") + "</div>";
@@ -152,7 +187,8 @@
   sheet.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return; var dr = st.draft;
     if (b.hasAttribute("data-close")) { st.sel = null; closeSheets(); markSel(); return; }
-    if (b.hasAttribute("data-allday")) dr.kind = dr.kind === "allday" ? "hours" : "allday";
+    if (b.hasAttribute("data-preset")) { var pr = PRESETS.filter(function (p) { return p.id === b.getAttribute("data-preset"); })[0]; dr.kind = "hours"; dr.custom = false; dr.slots = [{ start: pr.start, end: pr.end }]; }
+    else if (b.hasAttribute("data-custom")) { dr.kind = "hours"; dr.custom = true; }
     else if (b.hasAttribute("data-na")) dr.kind = dr.kind === "na" ? "hours" : "na";
     else if (b.hasAttribute("data-add")) { var last = dr.slots[dr.slots.length - 1], s0 = Math.min(last.end, 1230); dr.slots.push({ start: s0, end: Math.min(s0 + 180, 1320) }); }
     else if (b.hasAttribute("data-rm")) dr.slots.splice(+b.getAttribute("data-rm"), 1);
@@ -174,6 +210,7 @@
 
   /* ---------- admin ---------- */
   function soft(c) { return c.soft || "#eee"; }
+  function bkOn(d) { return st.bookings.filter(function (b) { return b.date === d && (b.status === "pending" || b.status === "confirmed"); }); }
   function renderAdmin() {
     var y = st.ym.y, m = st.ym.m, n = daysIn(y, m), L = lead(y, m), map = byDay(), t = todayStr(), cells = "", i, d;
     var shown = st.crew.filter(function (c) { return st.filter === "all" || c.id === st.filter; });
@@ -187,6 +224,10 @@
         chips += r.kind === "na" ? '<div class="kchip na"><span class="full">' + c.name + " · " + txt + '</span><span class="short">' + ini + "</span></div>"
           : '<div class="kchip" style="background:' + soft(c) + ";color:" + c.deep + ";border-color:" + c.colour + '"><span class="full">' + c.name + " · " + txt + '</span><span class="short">' + ini + "</span></div>";
       });
+      bkOn(s).forEach(function (bk) {
+        var pend = bk.status === "pending", nm = bk.client_company || bk.client_name;
+        chips += '<div class="kchip bk ' + (pend ? "pend" : "conf") + '"><span class="full">' + (pend ? "⏳ Pending · " : "✔ Booked · ") + esc(nm) + '</span><span class="short">' + (pend ? "⏳" : "✔") + "</span></div>";
+      });
       cells += '<button class="kday' + (col >= 5 ? " we" : "") + (s === t ? " today" : "") + (s === st.sel ? " sel" : "") + '" data-d="' + s + '"><span class="n">' + d + "</span>" + chips + "</button>";
     }
     var filt = '<button data-f="all" class="' + (st.filter === "all" ? "on" : "") + '">All crew</button>' + st.crew.map(function (c) {
@@ -194,8 +235,8 @@
     }).join("");
     var upd = st.crew.map(function (c) { var r = rel(c.lastUpdated); return '<span class="' + (r.stale ? "stale" : "") + '"><i class="dot" style="background:' + c.colour + '"></i>' + c.name + " · " + r.text + (r.stale ? " ⚠" : "") + "</span>"; }).join("");
     app.innerHTML = '<div class="admin"><div class="ahead"><div><img class="brandlogo" src="logo.png" alt="WeBuild Media"><h1>Crew availability, ' + MONTHS[m] + " " + y + '</h1></div>' +
-      '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<div class="avatar">KN</div><button class="signout" data-signout>Sign out</button></div></div>' +
-      tabsHtml(false) +
+      '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<div class="avatar" title="' + esc(st.user.name) + (st.user.role === 'manager' ? ' (Manager)' : '') + '">' + initials(st.user.name) + '</div>' + '<button class="signout" data-signout>Sign out</button></div></div>' +
+      tabsHtml("cal") +
       '<div class="toolrow"><div class="filters">' + filt + '</div><div class="mnav"><button data-nav="-1" aria-label="Previous month">‹</button><button data-today>Today</button><button data-nav="1" aria-label="Next month">›</button></div></div>' +
       '<div class="upd">' + upd + '</div><div class="alayout"><div class="acal"><div class="dow">' + DOWL.map(function (x) { return "<div>" + x + "</div>"; }).join("") + '</div><div class="grid">' + cells + '</div></div>' +
       '<aside class="panel" id="panel"></aside></div></div>';
@@ -245,15 +286,44 @@
     }
     if (out.length && free.length) note = out.map(function (x) { return x.c.name; }).join(", ") + (out.length > 1 ? " are" : " is") + " not free.";
     h += '<div class="overlap"><div class="l">' + label + '</div><div class="v">' + val + "</div>" + (note ? '<div class="note">' + note + "</div>" : "") + "</div>";
+    var day = bkOn(st.sel);
+    if (day.length) h += '<div class="psec">Shoot requests</div>' + day.map(function (b) { return bkCard(b, true); }).join("");
     p.innerHTML = h;
+  }
+  function crewName(id) { var c = person(id); return c ? c.name : ""; }
+  function bkCard(b, compact) {
+    var pend = b.status === "pending";
+    return '<div class="bkcard ' + b.status + '"><div class="bktop"><div><div class="bkco">' + esc(b.client_company || b.client_name) + '</div><div class="bkwhen">' + (compact ? "" : esc(shortDate(b.date)) + " · ") + esc(slotLabel({ start: b.start_min, end: b.start_min + b.length_min })) + " · " + esc(b.shoot_type) + '</div></div>' +
+      '<span class="sbadge ' + (pend ? "pend" : b.status === "confirmed" ? "conf" : "decl") + '">' + (pend ? "Pending" : b.status === "confirmed" ? "Confirmed" : "Declined") + "</span></div>" +
+      '<div class="bkmeta">' + esc(b.suburb || b.site_address) + (b.crew_id ? " · " + esc(crewName(b.crew_id)) : "") + '</div><button class="mini ' + (pend ? "primary" : "") + '" data-review="' + b.id + '">' + (pend ? "Review request" : "Details") + "</button></div>";
+  }
+  function renderRequests() {
+    var pend = st.bookings.filter(function (b) { return b.status === "pending"; }), t = todayStr();
+    var conf = st.bookings.filter(function (b) { return b.status === "confirmed" && b.date >= t; }), past = st.bookings.filter(function (b) { return b.status === "declined" || (b.status === "confirmed" && b.date < t); }).reverse();
+    function list(l, empty) { return l.length ? '<div class="bklist">' + l.map(function (b) { return bkCard(b, false); }).join("") + "</div>" : '<div class="empty">' + empty + "</div>"; }
+    app.innerHTML = '<div class="admin">' + headHtml("Shoot requests") + tabsHtml("req") +
+      '<div class="clist-head"><div><h2>Waiting for you (' + pend.length + ')</h2><p>Each request holds the time until you confirm or decline it.</p></div></div>' + list(pend, "No requests waiting.") +
+      '<div class="clist-head sub"><h2>Confirmed (' + conf.length + ')</h2></div>' + list(conf, "Nothing confirmed yet.") +
+      (past.length ? '<div class="clist-head sub"><h2>Past and declined (' + past.length + ')</h2></div>' + list(past, "") : "") + "</div>";
   }
 
   /* ---------- events ---------- */
   app.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-signout")) { A.signOut().then(boot); return; }
-    if (b.hasAttribute("data-tab")) { st.adminTab = b.getAttribute("data-tab") === "crew"; st.form = null; closeSheets(); if (st.adminTab) A.listCrew({ includeInactive: true }).then(function (c) { st.allCrew = c; render(); }); else render(); return; }
-    if (b.hasAttribute("data-addcrew")) { st.form = { name: "", email: "" }; drawAddForm(); return; }
+    if (b.hasAttribute("data-tab")) {
+      st.tab = b.getAttribute("data-tab"); st.form = null; st.review = null; closeSheets();
+      if (st.tab === "crew") A.listCrew({ includeInactive: true, manage: true }).then(function (c) { st.allCrew = c; render(); });
+      else if (st.tab === "set") { st.setForm = null; st.setMsg = ""; render(); A.getSettings().then(function (c) { st.setForm = JSON.parse(JSON.stringify(c)); render(); }, function (e) { st.setMsg = "warn:" + e.message; render(); }); }
+      else if (st.tab === "req") A.listBookings().then(function (bk) { st.bookings = bk; render(); });
+      else render();
+      return;
+    }
+    if (b.hasAttribute("data-review")) { openReview(b.getAttribute("data-review")); return; }
+    if (b.hasAttribute("data-addbase")) { st.setForm.bases.push({ name: "" }); st.setMsg = ""; render(); var ins = document.querySelectorAll("[data-base]"); if (ins.length) ins[ins.length - 1].focus(); return; }
+    if (b.hasAttribute("data-rmbase")) { st.setForm.bases.splice(+b.getAttribute("data-rmbase"), 1); st.setMsg = ""; render(); return; }
+    if (b.hasAttribute("data-saveset")) { saveSettings(b); return; }
+    if (b.hasAttribute("data-addcrew")) { st.form = { name: "", email: "", role: "crew", company: "" }; drawAddForm(); return; }
     if (b.hasAttribute("data-cancel")) { st.form = null; closeSheets(); return; }
     if (b.hasAttribute("data-remove")) { openRemove(b.getAttribute("data-remove")); return; }
     if (b.hasAttribute("data-confirm-remove")) { A.removeCrew(b.getAttribute("data-confirm-remove")).then(function () { closeSheets(); return refreshAll(); }); return; }
@@ -263,7 +333,7 @@
     if (b.hasAttribute("data-pclose")) { st.sel = null; closeSheets(); markSel(); drawPanel(); return; }
     if (b.hasAttribute("data-d")) {
       var d = b.getAttribute("data-d");
-      if (st.user.role === "admin") { st.sel = d; markSel(); drawPanel(); openAdminDay(); } else openPick(d);
+      if (isViewer()) { st.sel = d; markSel(); drawPanel(); openAdminDay(); } else openPick(d);
     }
   });
   function openAdminDay() {
@@ -285,42 +355,68 @@
   });
   boot();
   /* ---------- admin: manage crew (v1) ---------- */
-  function tabsHtml(onCrew) {
-    return '<div class="tabs" role="tablist"><button data-tab="cal" class="' + (onCrew ? "" : "on") + '">Calendar</button><button data-tab="crew" class="' + (onCrew ? "on" : "") + '">Manage crew</button></div>';
+  function pendingCount() { return st.bookings.filter(function (b) { return b.status === "pending"; }).length; }
+  function tabsHtml(cur) {
+    var pc = pendingCount(), t = [["cal", "Calendar"], ["req", "Requests" + (pc ? ' <span class="cnt">' + pc + "</span>" : "")], ["crew", "Manage crew"]];
+    if (isAdmin()) t.push(["set", "Settings"]);
+    return '<div class="tabs" role="tablist">' + t.map(function (x) { return '<button data-tab="' + x[0] + '" class="' + (cur === x[0] ? "on" : "") + '">' + x[1] + "</button>"; }).join("") + "</div>";
+  }
+  function headHtml(title) {
+    return '<div class="ahead"><div><img class="brandlogo" src="logo.png" alt="WeBuild Media"><h1>' + title + '</h1></div><div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") +
+      '<div class="avatar" title="' + esc(st.user.name) + (st.user.role === "manager" ? " (Manager)" : "") + '">' + initials(st.user.name) + '</div><button class="signout" data-signout>Sign out</button></div></div>';
   }
   function refreshAll() {
-    return Promise.all([A.listCrew(), A.listCrew({ includeInactive: true })]).then(function (r) { st.crew = r[0]; st.allCrew = r[1]; return load(); }).then(render);
+    return Promise.all([A.listCrew(), A.listCrew({ includeInactive: true, manage: true })]).then(function (r) { st.crew = r[0]; st.allCrew = r[1]; return load(); }).then(render);
   }
   function renderCrewList() {
-    var active = st.allCrew.filter(function (c) { return c.active; }), gone = st.allCrew.filter(function (c) { return !c.active; });
+    var order = { admin: 0, manager: 1, crew: 2, client: 3 };
+    var sorted = st.allCrew.slice().sort(function (a, b) { return (order[a.role] || 0) - (order[b.role] || 0); });
+    var team = sorted.filter(function (c) { return c.active && c.role !== "client"; }), clients = sorted.filter(function (c) { return c.active && c.role === "client"; }), gone = sorted.filter(function (c) { return !c.active; });
     function card(c) {
-      var u = rel(c.lastUpdated);
-      return '<div class="crewcard' + (c.active ? "" : " gone") + '"><div class="pav" style="background:' + c.colour + '">' + esc(c.name[0].toUpperCase()) + '</div>' +
-        '<div class="cinfo"><div class="nm">' + esc(c.name) + '</div><div class="em">' + esc(c.email || "") + '</div><div class="lu' + (u.stale && c.active ? " stale" : "") + '">' + (c.active ? u.text + (u.stale ? " ⚠" : "") : "Removed · login blocked · past data kept") + "</div></div>" +
-        (c.active ? '<button class="rmbtn" data-remove="' + c.id + '">Remove</button>' : '<button class="rebtn" data-readd="' + c.id + '">Add back</button>') + "</div>";
+      var u = rel(c.lastUpdated), isCli = c.role === "client";
+      var badge = c.role === "manager" ? ' <span class="rolebadge mgr">Manager</span>' : c.role === "admin" ? ' <span class="rolebadge adm">Admin</span>' : isCli ? ' <span class="rolebadge cli">Client</span>' : "";
+      var sub = !c.active ? "Removed · login blocked · past data kept" : isCli ? "Can see free times and request shoots" : u.text + (u.stale ? " ⚠" : "");
+      return '<div class="crewcard' + (c.active ? "" : " gone") + '"><div class="pav" style="background:' + c.colour + '">' + esc((isCli && c.company ? c.company : c.name)[0].toUpperCase()) + '</div>' +
+        '<div class="cinfo"><div class="nm">' + esc(isCli && c.company ? c.company : c.name) + badge + '</div><div class="em">' + (isCli ? esc(c.name) + " · " : "") + esc(c.email || "") + '</div><div class="lu' + (!isCli && u.stale && c.active ? " stale" : "") + '">' + sub + "</div></div>" +
+        (!canManage(c) ? '<span class="locked">' + (c.role === "admin" ? "Owner" : st.user && c.id === st.user.id ? "You" : "Ken only") + "</span>"
+          : c.active ? '<button class="rmbtn" data-remove="' + c.id + '">Remove</button>' : '<button class="rebtn" data-readd="' + c.id + '">Add back</button>') + "</div>";
     }
-    app.innerHTML = '<div class="admin"><div class="ahead"><div><img class="brandlogo" src="logo.png" alt="WeBuild Media"><h1>Manage crew</h1></div>' +
-      '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<div class="avatar">KN</div><button class="signout" data-signout>Sign out</button></div></div>' +
-      tabsHtml(true) +
-      '<div class="clist-head"><div><h2>Crew (' + active.length + ')</h2><p>People who can sign in and set their availability.</p></div><button class="addcrew" data-addcrew>+ Add crew</button></div>' +
-      '<div class="clist">' + (active.map(card).join("") || '<div class="empty">No crew yet. Tap “+ Add crew”.</div>') + "</div>" +
+    app.innerHTML = '<div class="admin">' + headHtml("Manage crew") + tabsHtml("crew") +
+      '<div class="clist-head"><div><h2>Team (' + team.length + ')</h2><p>Crew set their availability. Managers see everyone’s calendar and can add or remove crew and clients.</p></div><button class="addcrew" data-addcrew>+ Add person</button></div>' +
+      '<div class="clist">' + (team.map(card).join("") || '<div class="empty">No crew yet.</div>') + "</div>" +
+      '<div class="clist-head sub"><div><h2>Clients (' + clients.length + ')</h2><p>Existing clients who’ve done onboarding. They sign in to see free times and request shoots.</p></div></div>' +
+      '<div class="clist">' + (clients.map(card).join("") || '<div class="empty">No clients yet. Tap “+ Add person” and choose Client.</div>') + "</div>" +
       (gone.length ? '<div class="clist-head sub"><h2>Removed (' + gone.length + ')</h2></div><div class="clist">' + gone.map(card).join("") + "</div>" : "") + "</div>";
   }
   var addSheet = el('<div class="sheet" role="dialog" aria-modal="true"></div>'); document.body.appendChild(addSheet);
   function drawAddForm() {
-    var f = st.form;
-    addSheet.innerHTML = '<div class="grab"></div><div class="sheethead"><div><h2>Add crew</h2><div class="sub">We’ll email them a sign-in link. No password needed.</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>' +
-      '<form novalidate><div class="field"><label for="an">Name</label><input id="an" name="name" autocomplete="off" placeholder="e.g. Sam" value="' + esc(f.name) + '"></div>' +
+    var f = st.form, role = f.role || "crew";
+    var opts = [["crew", "Crew", "Sets their own availability"]];
+    if (isAdmin()) opts.push(["manager", "Manager", "Sees all, manages crew and clients"]);
+    opts.push(["client", "Client", "Requests shoots"]);
+    addSheet.innerHTML = '<div class="grab"></div><div class="sheethead"><div><h2>Add person</h2><div class="sub">We’ll email them a sign-in link. No password needed.</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>' +
+      '<form novalidate><div class="field"><label>Role</label><div class="roleseg n' + opts.length + '" role="radiogroup" aria-label="Role">' + opts.map(function (o) {
+        return '<label class="roleopt' + (role === o[0] ? " on" : "") + '"><input type="radio" name="role" value="' + o[0] + '"' + (role === o[0] ? " checked" : "") + '><span class="t">' + o[1] + '</span><span class="d">' + o[2] + "</span></label>";
+      }).join("") + "</div></div>" +
+      '<div class="field"><label for="an">' + (role === "client" ? "Contact name" : "Name") + '</label><input id="an" name="name" autocomplete="off" placeholder="' + (role === "client" ? "e.g. Jo Hartley" : "e.g. Sam") + '" value="' + esc(f.name) + '"></div>' +
+      (role === "client" ? '<div class="field"><label for="ac">Company</label><input id="ac" name="company" autocomplete="off" placeholder="e.g. Hartley Homes" value="' + esc(f.company || "") + '"></div>' : "") +
       '<div class="field"><label for="ae">Email</label><input id="ae" name="email" type="email" autocomplete="off" placeholder="sam@example.com" value="' + esc(f.email) + '"></div>' +
       (f.err ? '<div class="err">' + esc(f.err) + "</div>" : "") +
       '<button type="submit" class="btn">Send invite</button><button type="button" class="clear" data-cancel>Cancel</button></form>';
     scrim.classList.add("open"); addSheet.classList.add("open"); lockBody(true);
     setTimeout(function () { var i = addSheet.querySelector("#an"); if (i) i.focus(); }, 300);
   }
+  addSheet.addEventListener("change", function (e) {
+    if (e.target.name !== "role" || !st.form) return;
+    var q = function (id) { var i = addSheet.querySelector(id); return i ? i.value : ""; };
+    st.form.name = q("#an"); st.form.email = q("#ae"); st.form.company = q("#ac") || st.form.company || ""; st.form.role = e.target.value; st.form.err = "";
+    drawAddForm();
+  });
   addSheet.addEventListener("submit", function (e) {
     e.preventDefault();
-    var fd = new FormData(e.target); st.form = { name: fd.get("name"), email: fd.get("email") };
-    A.addCrew(st.form.name, st.form.email).then(function () { st.form = null; closeSheets(); return refreshAll(); },
+    var fd = new FormData(e.target); var rl = fd.get("role"); if (rl === "manager" && !isAdmin()) rl = "crew";
+    st.form = { name: fd.get("name"), email: fd.get("email"), role: rl === "manager" || rl === "client" ? rl : "crew", company: fd.get("company") || "" };
+    A.addCrew(st.form.name, st.form.email, st.form.role, st.form.company).then(function () { st.form = null; closeSheets(); return refreshAll(); },
       function (err) { st.form.err = err.message; drawAddForm(); });
   });
   addSheet.addEventListener("click", function (e) {
@@ -331,15 +427,104 @@
   function openRemove(id) {
     var c = st.allCrew.filter(function (x) { return x.id === id; })[0]; if (!c) return;
     addSheet.innerHTML = '<div class="grab"></div><div class="sheethead"><div><h2>Remove ' + esc(c.name) + '?</h2><div class="sub">' + esc(c.email || "") + '</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>' +
-      '<ul class="rmlist"><li>Their login is blocked straight away and they’re signed out on every device.</li><li>They disappear from your calendar and “Who’s free?”.</li><li>Their past availability is kept, hidden, not deleted. You can add them back later.</li></ul>' +
+      '<ul class="rmlist"><li>Their login is blocked straight away and they’re signed out on every device.</li>' + (c.role === "client" ? "<li>They can no longer see free times or request shoots.</li><li>Their past requests are kept. You can add them back later.</li>" : "<li>They disappear from your calendar and “Who’s free?”.</li><li>Their past availability is kept, hidden, not deleted. You can add them back later.</li>") + '</ul>' +
       '<button class="btn danger" data-confirm-remove="' + c.id + '">Yes, remove ' + esc(c.name) + '</button><button class="clear" data-cancel>Cancel</button>';
     scrim.classList.add("open"); addSheet.classList.add("open"); lockBody(true);
   }
   app.addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b || !b.hasAttribute("data-readd")) return;
     var c = st.allCrew.filter(function (x) { return x.id === b.getAttribute("data-readd"); })[0];
-    A.addCrew(c.name, c.email).then(refreshAll);
+    if (!c || !canManage(c)) return;
+    A.addCrew(c.name, c.email, c.role === "manager" || c.role === "client" ? c.role : "crew", c.company || "").then(refreshAll);
   });
+  /* ---------- shoot requests: review sheet (confirm with crew / decline) ---------- */
+  function drow(l, v) { return v ? '<div class="drow"><div class="dl">' + l + '</div><div class="dv">' + v + "</div></div>" : ""; }
+  function openReview(id) {
+    var b = st.bookings.filter(function (x) { return x.id === id; })[0]; if (!b) return;
+    closeSheets();
+    st.review = { id: id, opts: null, crewId: null, declining: false, reason: "", err: "", busy: false };
+    drawReview(); scrim.classList.add("open"); addSheet.classList.add("open"); lockBody(true);
+    if (b.status === "pending") {
+      A.getAvailability(st.crew.map(function (c) { return c.id; }), b.date, b.date).then(function (rows) {
+        var crew = st.crew.map(function (c) {
+          var ivs = []; rows.filter(function (r) { return r.userId === c.id && r.date === b.date; }).forEach(function (r) {
+            if (r.kind === "allday") ivs.push([360, 1260]); else if (r.kind === "hours") r.slots.forEach(function (x) { ivs.push([x.start, x.end]); });
+          });
+          return { id: c.id, ivs: ivs };
+        });
+        var ok = CrewBook.assignable(CrewBook.applyBookings(crew, st.bookings.filter(function (x) { return x.date === b.date; }), b.id), b);
+        if (!st.review || st.review.id !== id) return;
+        st.review.opts = st.crew.filter(function (c) { return ok.indexOf(c.id) >= 0; });
+        st.review.crewId = st.review.opts.length ? st.review.opts[0].id : null;
+        drawReview();
+      });
+    }
+  }
+  function drawReview() {
+    var r = st.review, b = st.bookings.filter(function (x) { return x.id === r.id; })[0]; if (!b) return;
+    var pend = b.status === "pending", phone = String(b.contact_phone || "").replace(/[^\d+]/g, "");
+    var h = '<div class="grab"></div><div class="sheethead"><div><h2>' + (pend ? "Review request" : "Shoot details") + '</h2><div class="sub">' + esc(b.client_company || b.client_name) + " · requested by " + esc(b.client_name) + '</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>' +
+      '<div class="rvbody">' + drow("When", esc(longDate(b.date)) + "<br>" + esc(slotLabel({ start: b.start_min, end: b.start_min + b.length_min }))) + drow("Shoot", esc(b.shoot_type) + " · " + hrs(b.length_min)) +
+      drow("Site", esc(b.site_address)) + drow("Travel", "about " + b.travel_min + " min each way (crew time held " + esc(tm(b.start_min - b.travel_min)) + "–" + esc(tm(b.start_min + b.length_min + b.travel_min)) + ")") +
+      drow("On site", esc(b.contact_name) + (phone ? ' · <a href="tel:' + esc(phone) + '">' + esc(b.contact_phone) + "</a>" : "")) +
+      drow("Induction / PPE", esc(b.induction_notes)) + drow("Parking / access", esc(b.access_notes)) + drow("Notes", esc(b.notes)) +
+      (b.status === "confirmed" ? drow("Crew", esc(crewName(b.crew_id))) : "") + (b.status === "declined" ? drow("Declined", esc(b.decline_reason || "No reason given")) : "") + "</div>";
+    if (pend && !r.declining) {
+      h += '<div class="psec">Assign crew</div>';
+      if (!r.opts) h += '<div class="hint">Checking who’s free…</div>';
+      else if (!r.opts.length) h += '<div class="notice warn">No crew member is free for the whole time, including travel. You can decline, or ask the crew to update their availability.</div>';
+      else h += '<div class="chips">' + r.opts.map(function (c) { return '<button type="button" class="chipb' + (r.crewId === c.id ? " on" : "") + '" data-rv-crew="' + c.id + '"><i class="dot" style="background:' + c.colour + '"></i> ' + esc(c.name) + "</button>"; }).join("") + "</div>";
+      h += (r.err ? '<div class="err">' + esc(r.err) + "</div>" : "") + '<button class="btn" data-rv-confirm' + (r.crewId && !r.busy ? "" : " disabled") + ">" + (r.busy ? "Confirming…" : "Confirm booking") + '</button><button class="clear dec" data-rv-decline>Decline…</button>';
+    } else if (pend) {
+      h += '<div class="psec">Decline this request</div><div class="field"><label for="rvr">Reason for the client (optional)</label><textarea id="rvr" rows="3" placeholder="e.g. Crew are booked that day. Try the following week.">' + esc(r.reason) + "</textarea></div>" +
+        (r.err ? '<div class="err">' + esc(r.err) + "</div>" : "") + '<button class="btn danger" data-rv-send-decline' + (r.busy ? " disabled" : "") + '>Decline request</button><button class="clear" data-rv-back>Back</button>';
+    } else h += '<button class="clear" data-cancel>Close</button>';
+    addSheet.innerHTML = h;
+  }
+  addSheet.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b || !st.review) return; var r = st.review;
+    if (b.hasAttribute("data-rv-crew")) { r.crewId = b.getAttribute("data-rv-crew"); drawReview(); }
+    else if (b.hasAttribute("data-rv-decline")) { r.declining = true; r.err = ""; drawReview(); }
+    else if (b.hasAttribute("data-rv-back")) { r.declining = false; r.err = ""; drawReview(); }
+    else if (b.hasAttribute("data-rv-confirm") && !b.disabled) {
+      r.busy = true; r.err = ""; drawReview();
+      A.confirmBooking(r.id, r.crewId).then(function () { st.review = null; closeSheets(); return A.listBookings().then(function (bk) { st.bookings = bk; render(); }); }, function (er) { r.busy = false; r.err = er.message; drawReview(); });
+    } else if (b.hasAttribute("data-rv-send-decline") && !b.disabled) {
+      r.busy = true; r.err = ""; drawReview();
+      A.declineBooking(r.id, r.reason).then(function () { st.review = null; closeSheets(); return A.listBookings().then(function (bk) { st.bookings = bk; render(); }); }, function (er) { r.busy = false; r.err = er.message; drawReview(); });
+    }
+  });
+  addSheet.addEventListener("input", function (e) { if (st.review && e.target.id === "rvr") st.review.reason = e.target.value; });
+
+  /* ---------- settings (admin only): travel bases ---------- */
+  function renderSettings() {
+    var f = st.setForm, msg = "";
+    if (st.setMsg) { var p = st.setMsg.split(":"), k = p.shift(); msg = '<div class="cflash ' + esc(k) + '" role="status">' + esc(p.join(":")) + "</div>"; }
+    var body;
+    if (!f) body = '<div class="empty">' + (st.setMsg ? "" : "Loading…") + "</div>";
+    else body = '<div class="setcard"><h2>Travel bases</h2><p class="hint">Start times offered to clients leave room for travel there and back, measured from the <b>nearer</b> of these bases to the site address.</p>' +
+      f.bases.map(function (b, i) { return '<div class="baserow"><input data-base="' + i + '" placeholder="Suburb, state, postcode" value="' + esc(b.name) + '" aria-label="Base address ' + (i + 1) + '"><button class="rmbtn" data-rmbase="' + i + '" aria-label="Remove base">Remove</button></div>'; }).join("") +
+      '<button class="addtime" data-addbase>+ Add base</button>' +
+      '<div class="field"><label for="sflat">If an address can’t be found, allow (minutes each way)</label><input id="sflat" class="setnum" data-num="flat_minutes" type="number" inputmode="numeric" min="15" max="180" step="5" value="' + esc(f.flat_minutes) + '"></div>' +
+      '<details class="adv"><summary>Advanced</summary><div class="field"><label for="sspd">Average driving speed (km/h)</label><input id="sspd" class="setnum" data-num="speed_kmh" type="number" inputmode="numeric" value="' + esc(f.speed_kmh) + '"></div>' +
+      '<div class="field"><label for="sfac">Road factor (× straight-line distance)</label><input id="sfac" class="setnum" data-num="factor" type="number" inputmode="decimal" step="0.1" value="' + esc(f.factor) + '"></div>' +
+      '<div class="field"><label for="sbuf">Parking / loading each way (minutes)</label><input id="sbuf" class="setnum" data-num="buffer_min" type="number" inputmode="numeric" value="' + esc(f.buffer_min) + '"></div></details>' +
+      '<button class="btn" data-saveset>Save settings</button></div>' +
+      '<div class="setcard info"><h2>How travel time is worked out</h2><p>Straight-line distance from the nearest base to the site × ' + esc(f.factor) + ' (roads), at ' + esc(f.speed_kmh) + ' km/h, plus ' + esc(f.buffer_min) + ' min for parking, rounded up to 5 minutes. No paid map service is used. If an address can’t be found, the flat buffer above is used each way. Clients never see the bases.</p></div>';
+    app.innerHTML = '<div class="admin">' + headHtml("Settings") + tabsHtml("set") + msg + body + "</div>";
+  }
+  function saveSettings(btn) {
+    var f = st.setForm; btn.disabled = true; st.setMsg = "";
+    A.saveSettings({ bases: f.bases.filter(function (b) { return String(b.name || "").trim(); }), flat_minutes: f.flat_minutes, factor: f.factor, speed_kmh: f.speed_kmh, buffer_min: f.buffer_min, geocode: f.geocode }).then(function (c) {
+      st.setForm = JSON.parse(JSON.stringify(c)); st.setMsg = "ok:Saved. New start times use these bases straight away."; render();
+    }, function (e) { st.setMsg = "warn:" + e.message; render(); });
+  }
+  app.addEventListener("input", function (e) {
+    var t = e.target, f = st.setForm; if (!f || st.tab !== "set") return;
+    if (t.hasAttribute("data-base")) f.bases[+t.getAttribute("data-base")].name = t.value;
+    else if (t.hasAttribute("data-num")) f[t.getAttribute("data-num")] = t.value;
+  });
+
   var oldClose = closeSheets;
   closeSheets = function () { oldClose(); addSheet.classList.remove("open"); };
 })();
