@@ -91,7 +91,7 @@
     return '<div class="cflash ' + esc(kind) + '" role="status">' + esc(msg) + "</div>";
   }
   function draw() {
-    var h = '<div class="admin client"><div class="ahead"><div><img class="brandlogo" src="logo.png" alt="WeBuild Media"><h1>Book a shoot</h1><p class="who">' + esc(st.user.company || "") + (st.user.company ? " · " : "") + esc(st.user.name) + "</p></div>" +
+    var h = '<div class="admin client"><div class="ahead"><div><img class="brandlogo" src="' + (window.CREW_ASSET_BASE || "") + 'logo.png" alt="WeBuild Media"><h1>Book a shoot</h1><p class="who">' + esc(st.user.company || "") + (st.user.company ? " · " : "") + esc(st.user.name) + "</p></div>" +
       '<div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") + '<button class="signout" data-signout>Sign out</button></div></div>' + tabs() + flash();
     h += !st.loaded ? '<div class="empty">Loading…</div>' : st.tab === "avail" ? availHtml() : st.tab === "request" ? requestHtml() : mineHtml();
     app.innerHTML = h + "</div>";

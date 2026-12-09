@@ -137,7 +137,7 @@
         return '<button class="pickp" data-pick="' + p.id + '"><span class="pav" style="background:' + (p.colour || "#1c1e22") + '">' + esc(p.name[0]) + "</span><span>" + esc(p.name) + '</span><small>' + (p.role === "manager" ? "PA" : p.role === "admin" ? "Owner" : "Crew") + "</small></button>";
       }).join("") + "</div>" + (st.team.length ? "" : '<p class="blocked">No team members yet.</p>') +
       '<button type="button" class="newbtn" data-signup>I’m new, add me</button>' +
-      '<p class="pickfoot">Booking a shoot as a client? <a href="book/">Go to the client booking page</a></p></div></div>';
+      '<p class="pickfoot">Booking a shoot as a client? <a href="/book/">Go to the client booking page</a></p></div></div>';
   }
 
   /* ---------- sheets ---------- */

@@ -13,7 +13,7 @@
   }
   function details() {
     var f = form;
-    app.innerHTML = '<div class="login"><div class="card"><img class="brandlogo login-logo" src="../logo.png" alt="WeBuild Media">' +
+    app.innerHTML = '<div class="login"><div class="card"><img class="brandlogo login-logo" src="' + (window.CREW_ASSET_BASE || "../") + 'logo.png" alt="WeBuild Media">' +
       '<h1>Book a shoot</h1><p>Tell us who you are, then see free times and send a request. Your details are remembered on this device.</p>' +
       '<form id="detailsform" novalidate>' +
       '<div class="field"><label for="dn">Your name</label><input id="dn" name="name" autocomplete="name" value="' + esc(f.name) + '"></div>' +
