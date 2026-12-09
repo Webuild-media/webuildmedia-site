@@ -302,7 +302,7 @@
     var conf = st.bookings.filter(function (b) { return b.status === "confirmed" && b.date >= t; }), past = st.bookings.filter(function (b) { return b.status === "declined" || (b.status === "confirmed" && b.date < t); }).reverse();
     function list(l, empty) { return l.length ? '<div class="bklist">' + l.map(function (b) { return bkCard(b, false); }).join("") + "</div>" : '<div class="empty">' + empty + "</div>"; }
     app.innerHTML = '<div class="admin">' + headHtml("Shoot requests") + tabsHtml("req") +
-      '<div class="clist-head"><div><h2>Waiting for you (' + pend.length + ')</h2><p>Each request holds the time until you confirm or decline it.</p></div></div>' + list(pend, "No requests waiting.") +
+      '<div class="clist-head"><div><h2>Waiting for you (' + pend.length + ')</h2><p>Requests don’t hold the time. Confirming assigns a free crew member and blocks their time.</p></div></div>' + list(pend, "No requests waiting.") +
       '<div class="clist-head sub"><h2>Confirmed (' + conf.length + ')</h2></div>' + list(conf, "Nothing confirmed yet.") +
       (past.length ? '<div class="clist-head sub"><h2>Past and declined (' + past.length + ')</h2></div>' + list(past, "") : "") + "</div>";
   }

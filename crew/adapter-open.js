@@ -66,9 +66,11 @@
       });
     },
     saveDay: function (userId, date, rec) { return call(as({ action: "saveDay", userId: userId, date: date, rec: rec })); },
-    addCrew: function (name, email, role, company, pin) { return call(as({ action: "addPerson", name: name, role: role, company: company || "", pin: pin || undefined })); },
+    addCrew: function (name, email, role, company, pin) { return call(as({ action: "addPerson", name: name, email: email || "", role: role, company: company || "", pin: pin || undefined })); },
     removeCrew: function (id) { return call(as({ action: "removePerson", id: id })); },
     listBookings: function () { return call(as({ action: "bookings" })).then(function (r) { return r.bookings; }); },
+    saveWeekly: function (pattern, weeks, overwrite) { return call(as({ action: "saveWeekly", pattern: pattern, weeks: weeks, overwrite: !!overwrite })); },
+    calLink: function (scope, reset) { return call(as({ action: "calLink", scope: scope, reset: !!reset })); },
     confirmBooking: function (id, crewId) { return call(as({ action: "confirm", bookingId: id, crewId: crewId })); },
     declineBooking: function (id, reason) { return call(as({ action: "decline", bookingId: id, reason: reason || "" })); },
     getSettings: function () { return call(as({ action: "getSettings" })).then(function (r) { return r.travel; }); },
@@ -81,7 +83,7 @@
     },
     setClient: function (id) { ls(CLI, id); return Promise.resolve(); },
     clearClient: function () { ls(CLI, null); return Promise.resolve(); },
-    clientOverview: function (from, to) { return call(cl({ action: "overview", from: from, to: to })).then(function (r) { return r.days; }); },
+    clientOverview: function (from, to) { return call(cl({ action: "overview", from: from, to: to })).then(function (r) { if (r.min_notice_hours != null) g.CrewAdapter.minNoticeHours = r.min_notice_hours; return r.days; }); },
     clientSlots: function (q) { return call(cl({ action: "slots", date: q.date, length_min: q.length_min, address: q.address })); },
     clientRequest: function (f) { return call(cl(Object.assign({ action: "request" }, f))); },
     clientMine: function () { return call(cl({ action: "mine" })).then(function (r) { return r.bookings; }); }

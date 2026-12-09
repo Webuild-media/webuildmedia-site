@@ -28,7 +28,7 @@
     var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return 2 * R * Math.asin(Math.sqrt(x));
   }
-  var DEFAULTS = { bases: [], flat_minutes: 60, factor: 1.4, speed_kmh: 45, buffer_min: 10, geocode: true };
+  var DEFAULTS = { bases: [], flat_minutes: 60, factor: 1.4, speed_kmh: 45, buffer_min: 10, geocode: true, min_notice_hours: 48 };
   function cfgOf(c) { var o = {}, k; for (k in DEFAULTS) o[k] = c && c[k] != null ? c[k] : DEFAULTS[k]; return o; }
   // site = {lat,lng} or null (address couldn't be located -> flat buffer each way)
   function travelFor(site, cfg) {
@@ -44,19 +44,25 @@
   }
 
   // ---- availability maths. crew = [{id, ivs:[[a,b]...]}] (a person's free intervals for ONE date) ----
+  // Only CONFIRMED shoots with an assigned crew member block time, and only for that person (travel included).
+  // Pending requests do NOT block: two shoots at the same time are fine as long as each has its own free crew member.
   function applyBookings(crew, bookings, skipId) {
     var c = crew.map(function (p) { return { id: p.id, ivs: merge(p.ivs) }; });
-    var live = bookings.filter(function (b) { return b.id !== skipId && (b.status === "confirmed" || b.status === "pending"); });
-    live.filter(function (b) { return b.crew_id; }).forEach(function (b) {
+    bookings.filter(function (b) { return b.id !== skipId && b.status === "confirmed" && b.crew_id; }).forEach(function (b) {
       var p = c.filter(function (x) { return x.id === b.crew_id; })[0], bl = block(b);
       if (p) p.ivs = subtract(p.ivs, bl[0], bl[1]);
     });
-    // Pending requests hold time from the pool: assign each, oldest first, to the first person who can take it.
-    live.filter(function (b) { return !b.crew_id; }).sort(function (x, y) { return String(x.created_at || "").localeCompare(String(y.created_at || "")); }).forEach(function (b) {
-      var bl = block(b), p = c.filter(function (x) { return contains(x.ivs, bl[0], bl[1]); })[0];
-      if (p) p.ivs = subtract(p.ivs, bl[0], bl[1]);
-    });
     return c;
+  }
+  // Minimum notice: the shoot start must be at least `hours` after now (now given as Melbourne date + minutes).
+  function noticeOk(date, startMin, hours, nowDate, nowMin) {
+    var days = Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(nowDate + "T00:00:00Z")) / 86400000);
+    return days * 1440 + startMin - nowMin >= (+hours || 0) * 60;
+  }
+  function melNow(d) {
+    var parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d || new Date());
+    var o = {}; parts.forEach(function (x) { o[x.type] = x.value; });
+    return { date: o.year + "-" + o.month + "-" + o.day, min: (+o.hour % 24) * 60 + (+o.minute) };
   }
   // Start times (30-min steps) where travel there + shoot + travel back fits inside ONE person's free window.
   function startOptions(crew, lengthMin, travelMin) {
@@ -84,5 +90,5 @@
   }
 
   g.CrewBook = { OPEN: OPEN, CLOSE: CLOSE, STEP: STEP, DEFAULTS: DEFAULTS, merge: merge, subtract: subtract, contains: contains, block: block,
-    haversineKm: haversineKm, travelFor: travelFor, applyBookings: applyBookings, startOptions: startOptions, assignable: assignable, windows: windows, suburbOf: suburbOf };
+    haversineKm: haversineKm, travelFor: travelFor, applyBookings: applyBookings, noticeOk: noticeOk, melNow: melNow, startOptions: startOptions, assignable: assignable, windows: windows, suburbOf: suburbOf };
 })(typeof globalThis !== "undefined" ? globalThis : window);

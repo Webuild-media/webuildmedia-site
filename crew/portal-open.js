@@ -116,10 +116,9 @@
       return;
     }
     app.innerHTML = '<div class="login"><div class="card"><img class="brandlogo login-logo" src="logo.png" alt="WeBuild Media">' +
-      '<h1>I’m new, add me</h1><p>Enter your name, mobile and email. You’ll be added as crew once Ken or the PA approves you.</p>' +
-      '<form id="signupform" novalidate><div class="field"><label for="sn">Your name</label><input id="sn" name="name" autocomplete="name" placeholder="e.g. Sam" value="' + esc(f.name) + '"></div>' +
-      '<div class="field"><label for="sm">Mobile</label><input id="sm" name="mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="e.g. 0412 345 678" value="' + esc(f.mobile) + '"></div>' +
-      '<div class="field"><label for="se">Email</label><input id="se" name="email" type="email" inputmode="email" autocomplete="email" placeholder="e.g. sam@example.com" value="' + esc(f.email || "") + '"></div>' +
+      '<h1>I’m new, add me</h1><p>Enter your name and email. You’ll be added as crew once Ken or the PA approves you.</p>' +
+      '<form id="signupform" novalidate><div class="field"><label for="sn">Your name</label><input id="sn" name="name" autocomplete="off" placeholder="e.g. Sam" value="' + esc(f.name) + '"></div>' +
+      '<div class="field"><label for="se">Email</label><input id="se" name="email" type="email" inputmode="email" autocomplete="off" placeholder="e.g. sam@example.com" value="' + esc(f.email || "") + '"></div>' +
       '<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
       (f.err ? '<div class="err" role="alert">' + esc(f.err) + "</div>" : "") +
       '<button type="submit" class="btn">Send request</button><button type="button" class="clear" data-signup-back>Back</button></form></div></div>';
@@ -160,18 +159,22 @@
     if (rec.kind === "na") return '<div class="chip na">Not avail.</div>';
     return rec.slots.map(function (s) { return '<div class="chip time">' + slotLabel(s) + "</div>"; }).join("");
   }
+  // Confirmed shoots assigned to me block my time and show on my calendar.
+  function myShoots(date) { return (st.bookings || []).filter(function (b) { return b.status === "confirmed" && b.crew_id === st.user.id && b.date === date; }); }
+  function shootChips(date) { return myShoots(date).map(function (b) { return '<div class="chip shoot" title="' + esc(tm(b.start_min) + " " + b.shoot_type) + '">Shoot: ' + esc(b.client_company || b.client_name) + (b.suburb ? ", " + esc(b.suburb) : "") + "</div>"; }).join(""); }
   function renderCrew() {
     var y = st.ym.y, m = st.ym.m, n = daysIn(y, m), L = lead(y, m), map = byDay(), t = todayStr(), cells = "", i, d;
     for (i = 0; i < L; i++) cells += '<div class="day off"></div>';
     for (d = 1; d <= n; d++) {
       var s = ds(y, m, d), col = (L + d - 1) % 7;
-      cells += '<button class="day' + (col >= 5 ? " we" : "") + (s < t ? " past" : "") + (s === t ? " today" : "") + '" data-d="' + s + '" aria-label="' + longDate(s) + '"><span class="n">' + d + "</span>" + chipHtml(map[s + "|" + st.user.id]) + "</button>";
+      cells += '<button class="day' + (col >= 5 ? " we" : "") + (s < t ? " past" : "") + (s === t ? " today" : "") + '" data-d="' + s + '" aria-label="' + longDate(s) + '"><span class="n">' + d + "</span>" + chipHtml(map[s + "|" + st.user.id]) + shootChips(s) + "</button>";
     }
     app.innerHTML = '<div class="crew"><div class="topbar"><div class="row"><img class="brandlogo" src="logo.png" alt="WeBuild Media"><div>' + (A.isMock ? '<span class="tag">Example data</span>' : "") + whoHtml() + '</div></div>' +
       '<div class="hello">Hi ' + esc(st.user.name) + '</div><div class="ptitle">My availability</div>' + tabsHtml("mine") + '</div>' +
       '<div class="calcard" id="swipe"><div class="monthrow"><button class="navbtn" data-nav="-1" aria-label="Previous month">‹</button><div class="m">' + MONTHS[m] + " " + y + '</div><button class="navbtn" data-nav="1" aria-label="Next month">›</button></div>' +
       '<div class="dow">' + DOWL.map(function (x) { return "<div>" + x + "</div>"; }).join("") + '</div><div class="grid">' + cells + "</div></div>" +
-      '<div class="legend"><span><i class="sw time"></i>Available hours</span><span><i class="sw allday"></i>All day</span><span><i class="sw na"></i>Not available</span></div>' +
+      '<div class="legend"><span><i class="sw time"></i>Available hours</span><span><i class="sw allday"></i>All day</span><span><i class="sw na"></i>Not available</span><span><i class="sw shoot"></i>Shoot</span></div>' +
+      '<div class="toolrow"><button type="button" class="toolbtn" data-repeat>↻ Repeat weekly</button><button type="button" class="toolbtn" data-calsync>📅 Calendar sync</button></div>' +
       '<div class="hint">Tap a day to add or change. Blank days count as not free. Times are Melbourne time.</div></div>';
     var sw = document.getElementById("swipe"), x0 = null;
     sw.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, { passive: true });
@@ -227,6 +230,7 @@
       });
       h += (err ? '<div class="err">' + err + "</div>" : '<div class="total">⏱ Total: ' + hrs(total) + "</div>") + '<button class="addtime" data-add>+ Add another time</button>';
     }
+    h += myShoots(date).map(function (b) { return '<div class="notice shootnote">🎬 Shoot: ' + esc(b.client_company || b.client_name) + (b.suburb ? ", " + esc(b.suburb) : "") + " · " + esc(slotLabel({ start: b.start_min, end: b.start_min + b.length_min })) + " (travel about " + b.travel_min + " min each way). This time is blocked for you.</div>"; }).join("");
     h += '<div class="divider"></div><button class="na-btn' + (dr.kind === "na" ? " on" : "") + '" data-na>🚫 Not available</button>' +
       '<button class="btn" data-save' + (err ? " disabled" : "") + ">Save</button>" + (dr.had ? '<button class="clear" data-clear>Clear this day</button>' : "");
     sheet.innerHTML = h;
@@ -349,7 +353,7 @@
     var conf = st.bookings.filter(function (b) { return b.status === "confirmed" && b.date >= t; }), past = st.bookings.filter(function (b) { return b.status === "declined" || (b.status === "confirmed" && b.date < t); }).reverse();
     function list(l, empty) { return l.length ? '<div class="bklist">' + l.map(function (b) { return bkCard(b, false); }).join("") + "</div>" : '<div class="empty">' + empty + "</div>"; }
     app.innerHTML = '<div class="admin">' + headHtml("Shoot requests") + tabsHtml("req") +
-      '<div class="clist-head"><div><h2>Waiting for a decision (' + pend.length + ')</h2><p>Each request holds the time until Ken or the PA confirms or declines it.</p></div></div>' + list(pend, "No requests waiting.") +
+      '<div class="clist-head"><div><h2>Waiting for a decision (' + pend.length + ')</h2><p>Requests don’t hold the time. Confirming assigns a free crew member and blocks their time.</p></div></div>' + list(pend, "No requests waiting.") +
       '<div class="clist-head sub"><h2>Confirmed (' + conf.length + ')</h2></div>' + list(conf, "Nothing confirmed yet.") +
       (past.length ? '<div class="clist-head sub"><h2>Past and declined (' + past.length + ')</h2></div>' + list(past, "") : "") + "</div>";
   }
@@ -361,7 +365,7 @@
     if (b.hasAttribute("data-pinkey")) { pinKey(b.getAttribute("data-pinkey")); return; }
     if (b.hasAttribute("data-pinback")) { st.pinFor = null; st.pinVal = ""; if (st.user) render(); else renderPicker(); return; }
     if (b.hasAttribute("data-lock")) { A.lock().then(function () { return A.signOut(); }).then(boot); return; }
-    if (b.hasAttribute("data-signup")) { st.signup = { name: "", mobile: "", email: "", err: "", done: false }; renderSignup(); return; }
+    if (b.hasAttribute("data-signup")) { st.signup = { name: "", email: "", err: "", done: false }; renderSignup(); return; }
     if (b.hasAttribute("data-signup-back")) { st.signup = null; renderPicker(); return; }
     if (b.hasAttribute("data-approve") || b.hasAttribute("data-reject")) {
       var ok = b.hasAttribute("data-approve"), pid = b.getAttribute(ok ? "data-approve" : "data-reject");
@@ -405,8 +409,8 @@
     if (e.target.id !== "signupform") return;
     e.preventDefault();
     var fd = new FormData(e.target);
-    st.signup.name = fd.get("name") || ""; st.signup.mobile = fd.get("mobile") || ""; st.signup.email = fd.get("email") || "";
-    A.signup(st.signup.name, st.signup.mobile, fd.get("website") || "", st.signup.email).then(function () { st.signup.done = true; renderSignup(); }, function (er) { st.signup.err = er.message; renderSignup(); });
+    st.signup.name = fd.get("name") || ""; st.signup.email = fd.get("email") || "";
+    A.signup(st.signup.name, "", fd.get("website") || "", st.signup.email).then(function () { st.signup.done = true; renderSignup(); }, function (er) { st.signup.err = er.message; renderSignup(); });
   });
   document.addEventListener("keydown", function (e) {
     if (!st.pinFor || !document.querySelector(".pin-card")) return;
@@ -425,7 +429,7 @@
   }
   function headHtml(title) {
     return '<div class="ahead"><div><img class="brandlogo" src="logo.png" alt="WeBuild Media"><h1>' + title + '</h1></div><div class="right">' + (A.isMock ? '<span class="tag">Example data</span>' : "") +
-      whoHtml() + '</div></div>';
+      (isManager() ? '<button type="button" class="toolbtn sm" data-calsync>📅 Sync</button>' : "") + whoHtml() + '</div></div>';
   }
   function refreshAll() {
     return Promise.all([A.listCrew(), A.listCrew({ includeInactive: true, manage: true })]).then(function (r) { st.crew = r[0]; st.allCrew = r[1]; return load(); }).then(render);
@@ -446,7 +450,7 @@
     }
     function pendCard(c) {
       return '<div class="crewcard pending"><div class="pav" style="background:' + c.colour + '">' + esc(c.name[0].toUpperCase()) + '</div>' +
-        '<div class="cinfo"><div class="nm">' + esc(c.name) + ' <span class="rolebadge pend">Pending</span></div><div class="em">' + esc(c.mobile || "") + (c.email ? "<br>" + esc(c.email) : "") + '</div><div class="lu">Wants to join as crew</div></div>' +
+        '<div class="cinfo"><div class="nm">' + esc(c.name) + ' <span class="rolebadge pend">Pending</span></div><div class="em">' + esc(c.email || "") + '</div><div class="lu">Wants to join as crew</div></div>' +
         '<div class="pacts"><button class="okbtn" data-approve="' + c.id + '">Approve</button><button class="rmbtn" data-reject="' + c.id + '">Reject</button></div></div>';
     }
     app.innerHTML = '<div class="admin">' + headHtml("Manage team") + tabsHtml("crew") +
@@ -477,6 +481,7 @@
       }).join("") + "</div></div>" +
       '<div class="field"><label for="an">' + (role === "client" ? "Contact name" : "Name") + '</label><input id="an" name="name" autocomplete="off" placeholder="' + (role === "client" ? "e.g. Jo Hartley" : "e.g. Sam") + '" value="' + esc(f.name) + '"></div>' +
       (role === "client" ? '<div class="field"><label for="ac">Company</label><input id="ac" name="company" autocomplete="off" placeholder="e.g. Hartley Homes" value="' + esc(f.company || "") + '"></div>' : "") +
+      '<div class="field"><label for="ae">Email</label><input id="ae" name="email" type="email" inputmode="email" autocomplete="off" placeholder="e.g. sam@example.com" value="' + esc(f.email || "") + '"></div>' +
       (role === "manager" ? '<div class="field"><label for="ap">4-digit PIN for this manager</label><input id="ap" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="••••" value="' + esc(f.pin || "") + '"></div>' : "") +
       (f.err ? '<div class="err">' + esc(f.err) + "</div>" : "") +
       '<button type="submit" class="btn">Add person</button><button type="button" class="clear" data-cancel>Cancel</button></form>';
@@ -536,9 +541,14 @@
           return { id: c.id, ivs: ivs };
         });
         var ok = CrewBook.assignable(CrewBook.applyBookings(crew, st.bookings.filter(function (x) { return x.date === b.date; }), b.id), b);
+        var freeNoShoots = CrewBook.assignable(CrewBook.applyBookings(crew, [], b.id), b);
         if (!st.review || st.review.id !== id) return;
+        st.review.all = st.crew.map(function (c) {
+          var on = st.bookings.filter(function (x) { return x.id !== b.id && x.status === "confirmed" && x.crew_id === c.id && x.date === b.date; })[0];
+          return { c: c, ok: ok.indexOf(c.id) >= 0, why: ok.indexOf(c.id) >= 0 ? "Free" : freeNoShoots.indexOf(c.id) >= 0 && on ? "On another shoot " + tm(on.start_min) + "–" + tm(on.start_min + on.length_min) + " · " + (on.suburb || on.client_company || "") : "Not available then" };
+        });
         st.review.opts = st.crew.filter(function (c) { return ok.indexOf(c.id) >= 0; });
-        st.review.crewId = st.review.opts.length ? st.review.opts[0].id : null;
+        st.review.crewId = st.review.opts.length === 1 ? st.review.opts[0].id : null;
         drawReview();
       });
     }
@@ -554,10 +564,14 @@
       drow("Induction / PPE", esc(b.induction_notes)) + drow("Parking / access", esc(b.access_notes)) + drow("Notes", esc(b.notes)) +
       (b.status === "confirmed" ? drow("Crew", esc(crewName(b.crew_id))) : "") + (b.status === "declined" ? drow("Declined", esc(b.decline_reason || "No reason given")) : "") + "</div>";
     if (pend && !r.declining) {
-      h += '<div class="psec">Assign crew</div>';
+      h += '<div class="psec">Assign crew <span class="req">required</span></div><div class="hint tight">Only crew free for the whole time, including travel, can be picked. Two shoots can run at once with different crew.</div>';
       if (!r.opts) h += '<div class="hint">Checking who’s free…</div>';
-      else if (!r.opts.length) h += '<div class="notice warn">No crew member is free for the whole time, including travel. You can decline, or ask the crew to update their availability.</div>';
-      else h += '<div class="chips">' + r.opts.map(function (c) { return '<button type="button" class="chipb' + (r.crewId === c.id ? " on" : "") + '" data-rv-crew="' + c.id + '"><i class="dot" style="background:' + c.colour + '"></i> ' + esc(c.name) + "</button>"; }).join("") + "</div>";
+      else {
+        if (!r.opts.length) h += '<div class="notice warn">No crew member is free for the whole time, including travel. You can decline, or ask the crew to update their availability.</div>';
+        h += '<div class="crewpick">' + r.all.map(function (x) {
+          return '<button type="button" class="cpk' + (r.crewId === x.c.id ? " on" : "") + (x.ok ? "" : " off") + '"' + (x.ok ? ' data-rv-crew="' + x.c.id + '"' : " disabled aria-disabled=\"true\"") + '><i class="dot" style="background:' + x.c.colour + '"></i><span class="cn">' + esc(x.c.name) + '</span><span class="cw">' + esc(x.why) + "</span>" + (r.crewId === x.c.id ? '<span class="tick">✓</span>' : "") + "</button>";
+        }).join("") + "</div>";
+      }
       h += (r.err ? '<div class="err">' + esc(r.err) + "</div>" : "") + '<button class="btn" data-rv-confirm' + (r.crewId && !r.busy ? "" : " disabled") + ">" + (r.busy ? "Confirming…" : "Confirm booking") + '</button><button class="clear dec" data-rv-decline>Decline…</button>';
     } else if (pend) {
       h += '<div class="psec">Decline this request</div><div class="field"><label for="rvr">Reason for the client (optional)</label><textarea id="rvr" rows="3" placeholder="e.g. Crew are booked that day. Try the following week.">' + esc(r.reason) + "</textarea></div>" +
@@ -586,7 +600,8 @@
     if (st.setMsg) { var p = st.setMsg.split(":"), k = p.shift(); msg = '<div class="cflash ' + esc(k) + '" role="status">' + esc(p.join(":")) + "</div>"; }
     var body;
     if (!f) body = '<div class="empty">' + (st.setMsg ? "" : "Loading…") + "</div>";
-    else body = '<div class="setcard"><h2>Travel bases</h2><p class="hint">Start times offered to clients leave room for travel there and back, measured from the <b>nearer</b> of these bases to the site address.</p>' +
+    else body = '<div class="setcard"><h2>Booking rules</h2><div class="field"><label for="snot">Minimum notice for client requests (hours)</label><input id="snot" class="setnum" data-num="min_notice_hours" type="number" inputmode="numeric" min="0" max="336" step="1" value="' + esc(f.min_notice_hours == null ? 48 : f.min_notice_hours) + '"></div><p class="hint">Clients can’t request a start time sooner than this (Melbourne time). 48 = two days.</p></div>' +
+      '<div class="setcard"><h2>Travel bases</h2><p class="hint">Start times offered to clients leave room for travel there and back, measured from the <b>nearer</b> of these bases to the site address.</p>' +
       f.bases.map(function (b, i) { return '<div class="baserow"><input data-base="' + i + '" placeholder="Suburb, state, postcode" value="' + esc(b.name) + '" aria-label="Base address ' + (i + 1) + '"><button class="rmbtn" data-rmbase="' + i + '" aria-label="Remove base">Remove</button></div>'; }).join("") +
       '<button class="addtime" data-addbase>+ Add base</button>' +
       '<div class="field"><label for="sflat">If an address can’t be found, allow (minutes each way)</label><input id="sflat" class="setnum" data-num="flat_minutes" type="number" inputmode="numeric" min="15" max="180" step="5" value="' + esc(f.flat_minutes) + '"></div>' +
@@ -599,7 +614,7 @@
   }
   function saveSettings(btn) {
     var f = st.setForm; btn.disabled = true; st.setMsg = "";
-    A.saveSettings({ bases: f.bases.filter(function (b) { return String(b.name || "").trim(); }), flat_minutes: f.flat_minutes, factor: f.factor, speed_kmh: f.speed_kmh, buffer_min: f.buffer_min, geocode: f.geocode }).then(function (c) {
+    A.saveSettings({ bases: f.bases.filter(function (b) { return String(b.name || "").trim(); }), flat_minutes: f.flat_minutes, factor: f.factor, speed_kmh: f.speed_kmh, buffer_min: f.buffer_min, geocode: f.geocode, min_notice_hours: f.min_notice_hours }).then(function (c) {
       st.setForm = JSON.parse(JSON.stringify(c)); st.setMsg = "ok:Saved. New start times use these bases straight away."; render();
     }, function (e) { st.setMsg = "warn:" + e.message; render(); });
   }
@@ -609,6 +624,75 @@
     else if (t.hasAttribute("data-num")) f[t.getAttribute("data-num")] = t.value;
   });
 
+  /* ---------- v2.4: calendar sync + repeat weekly (sheets) ---------- */
+  var CALK = "wbm-crew-cal:";
+  function openSheet2(draw) { closeSheets(); st.sheet2 = draw; draw(); scrim.classList.add("open"); addSheet.classList.add("open"); lockBody(true); }
+  function calSaved(scope) { try { return localStorage.getItem(CALK + st.user.id + ":" + scope) || ""; } catch (e) { return ""; } }
+  function openCal() { st.cal = { scope: "mine", url: "", exists: false, msg: "", busy: false }; openSheet2(drawCal); fetchCal(false); }
+  function fetchCal(reset) {
+    var c = st.cal; c.busy = true; c.msg = ""; drawCal();
+    var saved = calSaved(c.scope);
+    if (saved && !reset) { c.url = saved; c.exists = true; c.busy = false; drawCal(); return; }
+    A.calLink(c.scope, reset).then(function (r) {
+      c.busy = false;
+      if (r.url) { c.url = r.url; c.exists = true; try { localStorage.setItem(CALK + st.user.id + ":" + c.scope, r.url); } catch (e) {} if (reset) c.msg = "New link made. The old link has stopped working."; }
+      else { c.url = ""; c.exists = true; }
+      drawCal();
+    }, function (e) { c.busy = false; c.msg = e.message; drawCal(); });
+  }
+  function drawCal() {
+    var c = st.cal, web = c.url.replace(/^https:/, "webcal:");
+    var h = '<div class="grab"></div><div class="sheethead"><div><h2>Calendar sync</h2><div class="sub">See your shoots in Google or Apple Calendar. Updates by itself.</div></div><button class="close" data-cancel aria-label="Close">✕</button></div>';
+    if (isManager()) h += '<div class="seg" role="group"><button type="button" class="' + (c.scope === "mine" ? "on" : "") + '" data-calscope="mine">My shoots</button><button type="button" class="' + (c.scope === "all" ? "on" : "") + '" data-calscope="all">All shoots</button></div>';
+    h += '<div class="calbox">' + (c.busy ? '<div class="hint">Making your link…</div>' : c.url ? '<div class="calurl" id="calurl">' + esc(c.url) + "</div>" :
+      '<div class="notice">You already have a link on another phone. Make a new one here (the old one stops working).</div>') + "</div>";
+    if (c.url && !c.busy) h += '<button class="btn" data-calcopy>Copy link</button><a class="btn ghost" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(web) + '">Add to Google Calendar</a><a class="btn ghost" href="' + esc(web) + '">Add to Apple Calendar</a>';
+    h += (c.msg ? '<div class="cflash ok" role="status">' + esc(c.msg) + "</div>" : "") + '<p class="hint">' + (c.scope === "all" ? "Every confirmed shoot, with who’s on it." : "Your confirmed shoots, plus the days you’ve marked free.") + ' Keep this link private: anyone with it can see these shoots.</p>' +
+      '<button class="clear" data-calreset>' + (c.url ? "Reset link" : "Make a new link") + "</button>";
+    addSheet.innerHTML = h;
+  }
+  var DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
+  var RP = [["", "—"], ["am", "AM"], ["pm", "PM"], ["full", "Full"], ["na", "Off"]];
+  function openRepeat() { st.rep = { pat: { 1: "full", 2: "full", 3: "full", 4: "am" }, weeks: 8, overwrite: false, msg: "", err: "", busy: false }; openSheet2(drawRepeat); }
+  function drawRepeat() {
+    var r = st.rep, n = Object.keys(r.pat).filter(function (k) { return r.pat[k]; }).length;
+    var h = '<div class="grab"></div><div class="sheethead"><div><h2>Repeat weekly</h2><div class="sub">Set a usual week and fill the next few weeks in one go.</div></div><button class="close" data-cancel aria-label="Close">✕</button></div><div class="reptable">' +
+      DAYS.map(function (d) { return '<div class="reprow"><span class="rd">' + d[1] + '</span><div class="repseg">' + RP.map(function (o) { return '<button type="button" class="' + ((r.pat[d[0]] || "") === o[0] ? "on" : "") + '" data-rp="' + d[0] + ":" + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div></div>"; }).join("") +
+      '</div><div class="hint tight">AM 7am–12pm · PM 12pm–5pm · Full 7am–5pm · — leaves the day as it is.</div>' +
+      '<div class="field inline"><label for="rpw">For the next</label><select id="rpw" data-rpw>' + [2, 4, 6, 8, 10, 12, 16, 26].map(function (w) { return '<option value="' + w + '"' + (w === r.weeks ? " selected" : "") + ">" + w + " weeks</option>"; }).join("") + "</select></div>" +
+      '<label class="chk"><input type="checkbox" data-rpo' + (r.overwrite ? " checked" : "") + '> Also replace days I’ve already set</label><p class="hint tight">Left unticked, days you’ve set one by one stay as they are. You can still change any single day afterwards.</p>' +
+      (r.err ? '<div class="err">' + esc(r.err) + "</div>" : "") + (r.msg ? '<div class="cflash ok">' + esc(r.msg) + "</div>" : "") +
+      '<button class="btn" data-rpsave' + (n && !r.busy ? "" : " disabled") + ">" + (r.busy ? "Saving…" : "Apply to " + r.weeks + " weeks") + "</button>";
+    addSheet.innerHTML = h;
+  }
+  function presetRec(k) { if (k === "na") return { kind: "na", slots: [] }; var p = PRESETS.filter(function (x) { return x.id === k; })[0]; return { kind: "hours", slots: [{ start: p.start, end: p.end }] }; }
+  app.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.hasAttribute("data-calsync")) openCal(); else if (b.hasAttribute("data-repeat")) openRepeat();
+  });
+  addSheet.addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (st.sheet2 === drawCal && st.cal) {
+      var c = st.cal;
+      if (b.hasAttribute("data-calscope")) { c.scope = b.getAttribute("data-calscope"); c.url = ""; fetchCal(false); }
+      else if (b.hasAttribute("data-calreset")) { if (!c.url || confirm("Make a new link? The old link will stop working in any calendar using it.")) fetchCal(true); }
+      else if (b.hasAttribute("data-calcopy")) { (navigator.clipboard ? navigator.clipboard.writeText(c.url) : Promise.reject()).then(function () { c.msg = "Link copied."; drawCal(); }, function () { c.msg = "Press and hold the link to copy it."; drawCal(); }); }
+    } else if (st.sheet2 === drawRepeat && st.rep) {
+      var r = st.rep;
+      if (b.hasAttribute("data-rp")) { var kv = b.getAttribute("data-rp").split(":"); r.pat[kv[0]] = kv[1]; r.msg = ""; drawRepeat(); }
+      else if (b.hasAttribute("data-rpsave") && !b.disabled) {
+        var pat = {}; Object.keys(r.pat).forEach(function (k) { if (r.pat[k]) pat[k] = presetRec(r.pat[k]); });
+        r.busy = true; r.err = ""; drawRepeat();
+        A.saveWeekly(pat, r.weeks, r.overwrite).then(function (x) { r.busy = false; r.msg = "Saved " + x.days + " days." + (x.skipped ? " Kept " + x.skipped + " days you’d already set." : ""); return load().then(function () { render(); drawRepeat(); }); }, function (er) { r.busy = false; r.err = er.message; drawRepeat(); });
+      }
+    }
+  });
+  addSheet.addEventListener("change", function (e) {
+    if (!st.rep || st.sheet2 !== drawRepeat) return;
+    if (e.target.hasAttribute("data-rpw")) { st.rep.weeks = +e.target.value; drawRepeat(); }
+    else if (e.target.hasAttribute("data-rpo")) { st.rep.overwrite = e.target.checked; }
+  });
+
   var oldClose = closeSheets;
-  closeSheets = function () { oldClose(); addSheet.classList.remove("open"); };
+  closeSheets = function () { oldClose(); addSheet.classList.remove("open"); st.sheet2 = null; };
 })();

@@ -7,8 +7,9 @@
   var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Other"];
   var LENGTHS = [[60, "1 hr"], [120, "2 hrs"], [180, "3 hrs"], [240, "Half day (4 hrs)"], [360, "6 hrs"], [480, "Full day (8 hrs)"]];
   var st = null;
-  // Booking terms (keep TERMS_VERSION in sync with crew-client/index.ts and adapter-local.js). Plain wording approved by Ken 9 Dec 2026.
-  var TERMS_VERSION = "2026-12-09";
+  // Booking terms (keep TERMS_VERSION in sync with crew-open/index.ts and adapter-local.js). Plain wording approved by Ken 9 Dec 2026.
+  // EDITABLE: change the wording below freely. If the meaning changes, bump TERMS_VERSION here, in crew-open TERMS_VERSION and in adapter-local.js.
+  var TERMS_VERSION = "2026-12-10";
   function termsHtml() {
     return '<div class="tprompt"><b>If your shoot runs over the booked time, you will be charged for the extra time</b> at our current rates.</div>' +
       '<ul class="tlist">' +
@@ -16,7 +17,8 @@
       "<li>Time spent waiting on site (access, inductions, delays not caused by us) counts toward your booked time.</li>" +
       "<li>Parking, tolls and site fees may be passed on if not covered in your agreement.</li>" +
       "<li>A request isn’t confirmed until we confirm it in the portal.</li>" +
-      "<li>Changes or cancellations close to the shoot may be charged as per your agreement.</li>" +
+      /* EDITABLE: cancellation / reschedule fee (added 10 Dec 2026) */
+      "<li><b>A cancellation or reschedule within 48 hours of the shoot is charged 50% of the booked fee.</b></li>" +
       "<li>We may reschedule or stop filming for unsafe conditions or bad weather, and will work with you on a new time.</li>" +
       "<li>You’re responsible for having the site ready, access arranged and any required inductions/PPE details provided.</li>" +
       "</ul>";
@@ -126,9 +128,15 @@
     opts.sort(function (a, b) { return a.date.localeCompare(b.date); });
     return '<option value="">Choose a date…</option>' + opts.map(function (d) { return '<option value="' + d.date + '"' + (d.date === f.date ? " selected" : "") + ">" + esc(shortDate(d.date)) + " · " + esc(wins(d)) + "</option>"; }).join("");
   }
+  // Minimum notice (Settings › Booking rules, default 48 h). The server enforces it too.
+  function noticeHtml() {
+    var h = A.minNoticeHours == null ? 48 : +A.minNoticeHours; if (!h || !g.CrewBook) return "";
+    var n = CrewBook.melNow(), m = Math.ceil((n.min + h * 60) / 30) * 30, d = addDays(n.date, Math.floor(m / 1440)); m = m % 1440;
+    return '<div class="notice minnotice">⏱ We need at least <b>' + h + ' hours’ notice</b>. The earliest start you can request is <b>' + esc(shortDate(d)) + ", " + esc(tm(m)) + "</b>.</div>";
+  }
   function requestHtml() {
     var f = st.form, ready = f.type && f.len && f.address.trim().length >= 8 && f.date;
-    var h = '<form id="reqform" novalidate class="reqform">' +
+    var h = noticeHtml() + '<form id="reqform" novalidate class="reqform">' +
       '<div class="step"><div class="stl"><b>1</b> What are we filming?</div>' + chips("ctype", TYPES.map(function (x) { return [x, x]; }), f.type) + "</div>" +
       '<div class="step"><div class="stl"><b>2</b> How long do you think it will take?</div>' + chips("clen", LENGTHS, f.len) + '<div class="hint">An estimate is fine. We’ll confirm before the day.</div></div>' +
       '<div class="step"><div class="stl"><b>3</b> Where is the site?</div><div class="field"><label for="raddr">Site address</label><input id="raddr" name="address" autocomplete="street-address" placeholder="e.g. 14 Glenlyon Rd, Brunswick VIC 3056" value="' + esc(f.address) + '"></div>' +

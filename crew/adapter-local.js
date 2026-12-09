@@ -272,7 +272,7 @@
   A.clientRequest = function (f) {
     return rej(function () {
       var s = ens(), me = needClient(s);
-      if (f.terms_accepted !== true || f.terms_version !== "2026-12-09") throw new Error("Please read and agree to the booking terms before sending your request.");
+      if (f.terms_accepted !== true || f.terms_version !== "2026-12-10") throw new Error("Please read and agree to the booking terms before sending your request.");
       if (TYPES.indexOf(f.shoot_type) < 0) throw new Error("Pick a shoot type.");
       if (!String(f.contact_name || "").trim() || String(f.contact_phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter the on-site contact’s name and phone.");
       if (String(f.site_address || "").trim().length < 8) throw new Error("Enter the full site address.");
@@ -281,7 +281,7 @@
       if (B.startOptions(free(s, f.date), +f.length_min, tr.t.minutes).indexOf(+f.start_min) < 0) throw new Error("That time was just taken. Please pick another start time.");
       var bk = { id: "b" + Date.now().toString(36), status: "pending", date: f.date, start_min: +f.start_min, length_min: +f.length_min, travel_min: tr.t.minutes, shoot_type: f.shoot_type, site_address: String(f.site_address).trim(), suburb: tr.suburb,
         client_id: me.id, client_name: me.name, client_company: me.company || "", contact_name: String(f.contact_name).trim(), contact_phone: String(f.contact_phone).trim(),
-        induction_notes: f.induction_notes || "", access_notes: f.access_notes || "", notes: f.notes || "", crew_id: null, decline_reason: null, created_at: new Date().toISOString(), decided_at: null, terms_version: "2026-12-09", terms_accepted_at: new Date().toISOString() };
+        induction_notes: f.induction_notes || "", access_notes: f.access_notes || "", notes: f.notes || "", crew_id: null, decline_reason: null, created_at: new Date().toISOString(), decided_at: null, terms_version: "2026-12-10", terms_accepted_at: new Date().toISOString() };
       s.bookings.push(bk); wr(s); return { ok: true, id: bk.id };
     });
   };
@@ -324,7 +324,11 @@
     if (!name) return Promise.reject(new Error("Please enter a name."));
     var same = s.people.filter(function (p) { return p.name.toLowerCase() === name.toLowerCase() && (role !== "client" || (p.company || "").toLowerCase() === String(company || "").trim().toLowerCase()); })[0];
     if (same && same.active && same.role !== "admin") return Promise.reject(new Error("Someone with that name is already on the list."));
-    return oldAdd(name, same ? same.email : "p" + Date.now().toString(36) + "@no-email.local", role, company);
+    email = String(email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return Promise.reject(new Error("Please enter a valid email address."));
+    var dup = s.people.filter(function (p) { return (p.email || "").toLowerCase() === email && p !== same; })[0];
+    if (dup) return Promise.reject(new Error("That email address is already on the list or waiting for approval."));
+    return oldAdd(name, email, role, company);
   };
 })(window);
 
@@ -380,11 +384,9 @@
     var digits = mobile.replace(/\D/g, "");
     if (website) return Promise.resolve({ ok: true });
     if (name.length < 2 || !/^[\p{L}][\p{L} '\-.]*$/u.test(name)) return rej("Please enter your name.");
-    if (digits.length < 8 || digits.length > 15) return rej("Please enter a valid mobile number.");
     if (s.people.filter(function (p) { return p.pending && !p.active; }).length >= 10) return rej("Too many requests are waiting for approval. Please contact Ken directly.");
     var same = s.people.filter(function (p) { return p.role !== "client" && p.name.toLowerCase() === name.toLowerCase(); })[0];
     if (same && (same.active || same.pending)) return rej(same.pending ? "You’ve already asked to join. Ken or the PA will approve you soon." : "That name is already on the list. Go back and tap it.");
-    if (s.people.some(function (p) { return (p.mobile || "").replace(/\D/g, "") === digits && (p.active || p.pending); })) return rej("That mobile number has already asked to join.");
     s.people.push({ id: "n" + Date.now().toString(36), name: name, mobile: mobile, role: "crew", colour: "#2e9e5b", soft: "#dcf3e4", deep: "#1c6b3d", active: false, pending: true });
     wr(s); return Promise.resolve({ ok: true });
   };
@@ -472,7 +474,7 @@
     var d = det();
     if (f.website) return Promise.resolve({ ok: true });
     if (!d) return Promise.reject(new Error("Please enter your details first."));
-    if (f.terms_accepted !== true || f.terms_version !== "2026-12-09") return Promise.reject(new Error("Please read and agree to the booking terms before sending your request."));
+    if (f.terms_accepted !== true || f.terms_version !== "2026-12-10") return Promise.reject(new Error("Please read and agree to the booking terms before sending your request."));
     var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Other"];
     if (TYPES.indexOf(f.shoot_type) < 0) return Promise.reject(new Error("Pick a shoot type."));
     if (!String(f.contact_name || "").trim() || dg(f.contact_phone).length < 8) return Promise.reject(new Error("Enter the on-site contact’s name and phone."));
@@ -499,5 +501,89 @@
     var pd = dg(d.phone);
     return Promise.resolve(s.bookings.filter(function (b) { return (b.contact_email && b.contact_email === d.email) || (b.client_phone && pd && dg(b.client_phone) === pd); })
       .sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (b) { var o = Object.assign({}, b); delete o.crew_id; return o; }));
+  };
+})(window);
+
+// ---- v2.4 (v10): 48h minimum notice, pending requests don't block, weekly repeat, calendar links. Mirrors crew-open / crew-cal. ----
+(function (g) {
+  var A = g.CrewAdapter, B = g.CrewBook, KEY = "wbm-crew-mock-v1", firstGet = A.getSettings;
+  function rd() { return JSON.parse(localStorage.getItem(KEY) || "null"); }
+  function wr(s) { localStorage.setItem(KEY, JSON.stringify(s)); }
+  function st() { var s = rd(); if (!s) { A.resetMock(); s = rd(); } if (!s.bookings) { try { firstGet().catch(function () {}); } catch (e) {} s = rd(); } return s; }
+  function addD(d, n) { var x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  // Demo data: a third crew member and a Saturday where two crew are free and one is already on a shoot.
+  function seed10(s) {
+    if (s.v10) return;
+    s.v10 = true;
+    if (!s.people.some(function (p) { return p.id === "tom"; })) s.people.push({ id: "tom", name: "Tom", email: "tom@example.com", role: "crew", colour: "#2e9e5b", soft: "#dcf3e4", deep: "#1c6b3d", active: true });
+    var now = new Date().toISOString();
+    ["2026-12-19", "2026-12-16", "2026-12-17"].forEach(function (d) {
+      s.rows = s.rows.filter(function (r) { return !(r.userId === "tom" && r.date === d); });
+      s.rows.push({ userId: "tom", date: d, kind: "allday", slots: [], updatedAt: now });
+    });
+    s.rows = s.rows.filter(function (r) { return !(r.userId === "marko" && r.date === "2026-12-19"); });
+    s.rows.push({ userId: "marko", date: "2026-12-19", kind: "hours", slots: [{ start: 420, end: 900 }], updatedAt: now });
+    var base = { induction_notes: "", access_notes: "", notes: "", decline_reason: null, client_id: null };
+    s.bookings = (s.bookings || []).filter(function (b) { return b.id !== "b6" && b.id !== "b7"; });
+    s.bookings.push(Object.assign({}, base, { id: "b6", status: "confirmed", date: "2026-12-19", start_min: 540, length_min: 120, travel_min: 30, shoot_type: "Progress update", site_address: "11 Hope St, Brunswick VIC 3056", suburb: "Brunswick", client_name: "Jo Hartley", client_company: "Hartley Homes", contact_name: "Jo Hartley", contact_phone: "0400 111 222", crew_id: "marko", created_at: now, decided_at: now }));
+    s.bookings.push(Object.assign({}, base, { id: "b7", status: "pending", date: "2026-12-19", start_min: 570, length_min: 120, travel_min: 35, shoot_type: "Drone", site_address: "40 Hall Rd, Point Cook VIC 3030", suburb: "Point Cook", client_name: "Lena Ortiz", client_company: "Ortiz Builders", client_phone: "0412 555 019", contact_email: "lena@ortizbuilders.example", contact_name: "Dave (site super)", contact_phone: "0413 222 909", crew_id: null, created_at: now, decided_at: null }));
+    var b1 = s.bookings.filter(function (b) { return b.id === "b1"; })[0]; if (b1 && !b1.crew_id) b1.crew_id = "rico";
+    if (s.settings && s.settings.travel && s.settings.travel.min_notice_hours == null) s.settings.travel.min_notice_hours = 48;
+    wr(s);
+  }
+  function S() { var s = st(); if (s.bookings) seed10(s); return rd(); }
+  function hours(s) { var h = s.settings && s.settings.travel ? s.settings.travel.min_notice_hours : null; return h == null ? 48 : +h; }
+  function me() { var s = S(); return s.session ? s.people.filter(function (p) { return p.id === s.session && p.active; })[0] : null; }
+
+  var oldGet = A.getSettings, oldSave = A.saveSettings, oldSlots = A.clientSlots, oldReq = A.clientRequest, oldList = A.listBookings, oldOv = A.clientOverview;
+  A.listBookings = function () { S(); return oldList.apply(A, arguments); };
+  A.clientOverview = function (a, b) {
+    var s = S(), h = hours(s), n = B.melNow(); A.minNoticeHours = h;
+    return oldOv(a, b).then(function (days) {
+      return days.map(function (d) {
+        var e = n.min + h * 60 - Math.round((Date.parse(d.date + "T00:00:00Z") - Date.parse(n.date + "T00:00:00Z")) / 86400000) * 1440, e30 = Math.ceil(e / 30) * 30;
+        return { date: d.date, windows: d.windows.map(function (w) { return { start: Math.max(w.start, e30), end: w.end }; }).filter(function (w) { return w.end - w.start >= 60; }) };
+      }).filter(function (d) { return d.windows.length; });
+    });
+  };
+  A.getSettings = function () { S(); return oldGet().then(function (t) { if (t.min_notice_hours == null) t.min_notice_hours = 48; return t; }); };
+  A.saveSettings = function (t) {
+    return oldSave(t).then(function (v) {
+      var s = rd(), n = +t.min_notice_hours; s.settings.travel.min_notice_hours = isFinite(n) ? Math.min(336, Math.max(0, n)) : 48; wr(s); return s.settings.travel;
+    });
+  };
+  A.clientSlots = function (q) {
+    var s = S(), h = hours(s), n = B.melNow();
+    return oldSlots(q).then(function (r) { r.min_notice_hours = h; r.starts = r.starts.filter(function (m) { return B.noticeOk(q.date, m, h, n.date, n.min); }); return r; });
+  };
+  A.clientRequest = function (f) {
+    var s = S(), h = hours(s), n = B.melNow();
+    if (!f.website && !B.noticeOk(f.date, +f.start_min, h, n.date, n.min)) return Promise.reject(new Error("Shoots need at least " + h + " hours’ notice. Please pick a later time."));
+    return oldReq(f);
+  };
+  // Weekly repeat: days already set are kept (single-day edits win) unless overwrite is true.
+  A.saveWeekly = function (pattern, weeks, overwrite) {
+    var p = me(); if (!p || p.role !== "crew") return Promise.reject(new Error("Only crew set availability."));
+    weeks = Math.min(26, Math.max(1, Math.round(+weeks || 8)));
+    var s = rd(), start = addD(B.melNow().date, 1), n = 0, skipped = 0;
+    for (var i = 0; i < weeks * 7; i++) {
+      var d = addD(start, i), r = pattern[String(new Date(d + "T00:00:00Z").getUTCDay())]; if (!r) continue;
+      var has = s.rows.some(function (x) { return x.userId === p.id && x.date === d; });
+      if (has && !overwrite) { skipped++; continue; }
+      s.rows = s.rows.filter(function (x) { return !(x.userId === p.id && x.date === d); });
+      s.rows.push({ userId: p.id, date: d, kind: r.kind, slots: r.slots || [], updatedAt: new Date().toISOString() }); n++;
+    }
+    wr(s); return Promise.resolve({ ok: true, days: n, skipped: skipped });
+  };
+  A.calLink = function (scope, reset) {
+    var p = me(); if (!p) return Promise.reject(new Error("Please pick your name first."));
+    scope = scope === "all" ? "all" : "mine";
+    if (scope === "all" && p.role !== "admin" && p.role !== "manager") return Promise.reject(new Error("Only Ken or the PA can have the all-shoots calendar."));
+    var s = rd(); s.cal = s.cal || {}; var k = p.id + ":" + scope;
+    if (s.cal[k] && !reset) return Promise.resolve({ exists: true, scope: scope });
+    var a = new Uint8Array(24); crypto.getRandomValues(a);
+    var tok = Array.from(a).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+    s.cal[k] = true; wr(s);
+    return Promise.resolve({ token: tok, scope: scope, url: "https://ombjgbtwidjlfvgtdvor.supabase.co/functions/v1/crew-cal?t=" + tok });
   };
 })(window);
