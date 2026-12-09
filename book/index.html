@@ -6,11 +6,24 @@
 <meta name="robots" content="noindex, nofollow, noarchive">
 <link rel="canonical" href="https://webuildmedia.com.au/book/">
 <title>Book a shoot | WeBuild Media</title>
+<style>
+/* shows instantly while the real page loads */
+html,body{margin:0;background:#f5f4f1}
+.sk{max-width:560px;margin:0 auto;padding:16px;font-family:-apple-system,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.sk img{display:block;height:24px;width:auto;margin:4px 0 18px}
+.sk i{display:block;border-radius:16px;background:linear-gradient(90deg,#ebe9e4 25%,#f7f6f3 50%,#ebe9e4 75%);background-size:200% 100%;animation:skm 1.2s linear infinite;margin-bottom:12px}
+@keyframes skm{to{background-position:-200% 0}}
+</style>
+<link rel="preload" as="script" href="/crew/booklogic.js">
+<link rel="preload" as="script" href="/crew/adapter-open.js">
+<link rel="preload" as="script" href="/crew/client-open.js">
+<link rel="preload" as="script" href="/crew/book/book.js">
+<link rel="preload" as="image" href="/crew/logo.png">
 <link rel="stylesheet" href="/crew/portal.css">
 </head>
 <body>
 <div id="mockbar" class="mockbar" hidden></div>
-<main id="app"></main>
+<main id="app"><div class="sk" aria-busy="true" aria-label="Loading"><img src="/crew/logo.png" alt="WeBuild Media"><i style="height:34px;width:60%"></i><i style="height:48px"></i><i style="height:260px"></i></div></main>
 <script>window.CREW_ASSET_BASE = "/crew/";</script>
 <script src="/crew/config.js" onerror="this.remove()"></script>
 <script src="/crew/load-mode.js"></script>

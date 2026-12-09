@@ -44,7 +44,36 @@
     if (b.hasAttribute("data-reset")) { A.resetMock().then(boot); }
   });
 
+  function sheetOpen() { return sheet.classList.contains("open") || addSheet.classList.contains("open"); }
+  function snapSave() { if (A.snapWrite && st.user) A.snapWrite({ user: st.user, team: st.team, crew: st.crew, rows: st.rows, bookings: st.bookings, ym: st.ym }); }
+  // Fast start (real backend): paint the last-seen calendar at once, then fetch everything in ONE call and refresh quietly.
+  function fastBoot() {
+    var sn = A.snapRead(), cur = ymOf(todayStr()), painted = false;
+    if (!st.pinFor && sn && sn.user && sn.ym && sn.ym.y === cur.y && sn.ym.m === cur.m && !A.pinNeeded(sn.user)) {
+      closeSheets();
+      st.user = sn.user; st.team = sn.team; st.crew = sn.crew; st.rows = sn.rows || []; st.bookings = sn.bookings || []; st.ym = cur; st.sel = null; st.filter = "all"; st.form = null; st.review = null;
+      st.tab = st.user.role === "crew" ? "mine" : "cal";
+      renderMockbar(); render(); painted = true;
+    } else closeSheets();
+    st.ym = st.ym || cur;
+    var r = monthRange();
+    return A.bootAll(r[0], r[1]).then(function (o) {
+      st.team = o.team; st.crew = o.crew;
+      if (st.pinFor) return;
+      if (!o.user) { A.snapClear(); st.user = null; return renderPicker(); }
+      if (o.rows == null) { A.dropToken(o.user.id); st.user = null; st.pinFor = o.user; st.pinVal = ""; st.pinErr = "Please enter your PIN again."; return renderPin(); }
+      var changed = !painted || JSON.stringify([st.rows, st.bookings, st.crew, st.user]) !== JSON.stringify([o.rows, o.bookings || st.bookings, o.crew, o.user]);
+      st.user = o.user; st.rows = o.rows; if (o.bookings) st.bookings = o.bookings;
+      if (!painted) { st.sel = null; st.filter = "all"; st.form = null; st.review = null; st.tab = st.user.role === "crew" ? "mine" : "cal"; renderMockbar(); }
+      snapSave();
+      if (changed && !(painted && sheetOpen())) render();
+    }, function (e) {
+      if (painted) return; // keep showing the saved view if the network is down
+      app.innerHTML = '<div class="login"><div class="card"><h1>Can’t load right now</h1><p>' + esc(e.message || "Please check your connection and refresh.") + "</p></div></div>";
+    });
+  }
   function boot() {
+    if (A.bootAll) return fastBoot();
     closeSheets();
     Promise.all([A.getSession(), A.listCrew(), A.listTeam()]).then(function (r) {
       st.user = r[0]; st.crew = r[1]; st.team = r[2]; st.sel = null; st.filter = "all"; st.form = null; st.review = null;
@@ -56,8 +85,10 @@
       load().then(render);
     }, function (e) { app.innerHTML = '<div class="login"><div class="card"><h1>Can’t load right now</h1><p>' + esc(e.message || "Please check your connection and refresh.") + "</p></div></div>"; });
   }
+  // Month change / after a save: only the availability needs fetching (the crew list and bookings are already on screen).
   function load() {
     var r = monthRange(), ids = st.crew.map(function (c) { return c.id; });
+    if (A.bootAll) return A.getAvailability(ids, r[0], r[1]).then(function (rows) { st.rows = rows; snapSave(); });
     return A.getAvailability(ids, r[0], r[1]).then(function (rows) { st.rows = rows; return A.listCrew(); }).then(function (c) { st.crew = c; return A.listBookings(); }).then(function (b) { st.bookings = b; });
   }
   function isViewer() { return !!st.user; }

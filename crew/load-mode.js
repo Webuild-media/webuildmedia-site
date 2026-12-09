@@ -8,11 +8,13 @@
   var login = !!cfg.url && cfg.mode === "login";
   var page = document.documentElement.getAttribute("data-page") || "team"; // "team" = /crew/, "book" = /book/
   window.CREW_MODE = login ? "login" : "open";
-  var files = ["booklogic.js", "adapter-local.js"];
+  // Speed: only load what the page needs. The 46 KB mock adapter is for the local demo only (no config.js), and the team page never needs the client screens.
+  var real = !!cfg.url, files = ["booklogic.js"];
+  if (!real || login) files.push("adapter-local.js");
   if (login) files = files.concat(["vendor/supabase.js", "adapter-login.js", "client-login.js", "portal-login.js"]);
   else {
-    files.push("adapter-open.js", "client-open.js");
-    files.push(page === "book" ? "book/book.js" : "portal-open.js");
+    files.push("adapter-open.js");
+    if (page === "book") files.push("client-open.js", "book/book.js"); else files.push("portal-open.js");
   }
   document.write(files.map(function (f) { return '<script src="' + base + f + '"><\/script>'; }).join("\n"));
 })();
