@@ -439,3 +439,5 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 
 /* Booking page: previous-month arrow disabled on the current (or a past) month */
 .mnav2 button:disabled{opacity:.3;cursor:not-allowed}
+
+.otherfld{margin-top:12px}

@@ -4,9 +4,13 @@
   var A = g.CrewAdapter, app = document.getElementById("app");
   var TZ = "Australia/Melbourne", MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   var DAYN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-  var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Other"];
+  var TYPES = ["Progress update", "Completion / handover", "Client testimonial", "Drone", "Social reels", "Ad creatives", "Other"];
+  var OTHER_MAX = 100; // "Other: " + text is stored in shoot_type (server allows up to 120 chars)
   var LENGTHS = [[60, "1 hr"], [120, "2 hrs"], [180, "3 hrs"], [240, "Half day (4 hrs)"], [360, "6 hrs"], [480, "Full day (8 hrs)"]];
   var st = null;
+  // Shoot type as saved with the request: "Other: <what they typed>" when Other is picked.
+  function typeLabel(f) { var o = String(f.other || "").trim().replace(/\s+/g, " "); return f.type === "Other" && o ? "Other: " + o : f.type; }
+  function otherMissing(f) { return f.type === "Other" && !String(f.other || "").trim(); }
   // Booking terms (keep TERMS_VERSION in sync with crew-open/index.ts and adapter-local.js). Plain wording approved by Ken 9 Dec 2026.
   // EDITABLE: change the wording below freely. If the meaning changes, bump TERMS_VERSION here, in crew-open TERMS_VERSION and in adapter-local.js.
   var TERMS_VERSION = "2026-12-10";
@@ -50,7 +54,7 @@
   });
   function sendRequest() {
     var f = st.form; f.busy = true; f.err = ""; drawTerms();
-    A.clientRequest({ date: f.date, start_min: f.start, length_min: f.len, shoot_type: f.type, site_address: f.address.trim(), contact_name: f.cname.trim(), contact_phone: f.cphone.trim(), induction_notes: f.induction.trim(), access_notes: f.access.trim(), notes: f.notes.trim(), terms_accepted: true, terms_version: TERMS_VERSION })
+    A.clientRequest({ date: f.date, start_min: f.start, length_min: f.len, shoot_type: typeLabel(f), site_address: f.address.trim(), contact_name: f.cname.trim(), contact_phone: f.cphone.trim(), induction_notes: f.induction.trim(), access_notes: f.access.trim(), notes: f.notes.trim(), terms_accepted: true, terms_version: TERMS_VERSION })
       .then(function () { closeTerms(); st.form = blankForm(); st.tab = "mine"; st.flash = "ok:Request sent. We’ve held that time and will confirm it shortly."; return Promise.all([loadMine(), loadMonth(), loadUpcoming()]); })
       .then(draw, function (er) { closeTerms(); f.busy = false; f.err = er.message; if (/just taken/.test(er.message)) resetStarts(f); draw(); });
   }
@@ -147,7 +151,9 @@
   function requestHtml() {
     var f = st.form, ready = f.type && f.len && f.address.trim().length >= 8 && f.date;
     var h = noticeHtml() + '<form id="reqform" novalidate class="reqform">' +
-      '<div class="step"><div class="stl"><b>1</b> What are we filming?</div>' + chips("ctype", TYPES.map(function (x) { return [x, x]; }), f.type) + "</div>" +
+      '<div class="step"><div class="stl"><b>1</b> What are we filming?</div>' + chips("ctype", TYPES.map(function (x) { return [x, x]; }), f.type) +
+        (f.type === "Other" ? '<div class="field otherfld"><label for="rother">What would you like filmed?</label><input id="rother" name="other" maxlength="' + OTHER_MAX + '" autocomplete="off" placeholder="Tell us what you\u2019d like filmed" value="' + esc(f.other || "") + '" aria-describedby="rothererr">' +
+          '<div class="err" id="rothererr"' + (f.otherErr ? "" : ' hidden') + '>Please tell us what you\u2019d like filmed.</div></div>' : "") + "</div>" +
       '<div class="step"><div class="stl"><b>2</b> How long do you think it will take?</div>' + chips("clen", LENGTHS, f.len) + '<div class="hint">An estimate is fine. We’ll confirm before the day.</div></div>' +
       '<div class="step"><div class="stl"><b>3</b> Where is the site?</div><div class="field"><label for="raddr">Site address</label><input id="raddr" name="address" autocomplete="street-address" placeholder="e.g. 14 Glenlyon Rd, Brunswick VIC 3056" value="' + esc(f.address) + '"></div>' +
       '<div class="hint">We include travel time from our base to your site when we work out which start times we can offer.</div></div>' +
@@ -169,7 +175,7 @@
         '<div class="field"><label for="rin">Induction / PPE requirements</label><textarea id="rin" name="induction" rows="2" placeholder="e.g. White card, hi-vis, steel caps, site induction on arrival">' + esc(f.induction) + "</textarea></div>" +
         '<div class="field"><label for="rac">Parking and access</label><textarea id="rac" name="access" rows="2" placeholder="e.g. Gate code, where to park, access times">' + esc(f.access) + "</textarea></div>" +
         '<div class="field"><label for="rno">Anything else we should know?</label><textarea id="rno" name="notes" rows="3" placeholder="Shots you want, who to interview, deadlines…">' + esc(f.notes) + "</textarea></div>" +
-        '<div class="summary"><div><b>' + esc(f.type) + "</b> · " + esc(lenLabel(f.len)) + "</div><div>" + esc(longDate(f.date)) + ", starting " + esc(tm(f.start)) + "</div><div>" + esc(f.address) + "</div>" +
+        '<div class="summary"><div><b>' + esc(typeLabel(f)) + "</b> · " + esc(lenLabel(f.len)) + "</div><div>" + esc(longDate(f.date)) + ", starting " + esc(tm(f.start)) + "</div><div>" + esc(f.address) + "</div>" +
         '<div class="by">Requesting as ' + esc(st.user.name) + (st.user.company ? ", " + esc(st.user.company) : "") + (st.user.email ? " · " + esc(st.user.email) : "") + "</div></div>" +
         (f.err ? '<div class="err">' + esc(f.err) + "</div>" : "") +
         '<div class="tline"><button type="button" class="tlink" data-terms>Booking terms</button><span>Apply to every request.</span></div>' +
@@ -199,7 +205,11 @@
     if (b.hasAttribute("data-ctab")) { st.tab = b.getAttribute("data-ctab"); st.flash = ""; if (st.tab === "mine") loadMine().then(draw); draw(); return; }
     if (b.hasAttribute("data-cnav")) { if (b.disabled) return; var m = st.ym.m + (+b.getAttribute("data-cnav")), y = st.ym.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.ym = { y: y, m: m }; loadMonth().then(draw); return; }
     if (b.hasAttribute("data-creq")) { f.date = b.getAttribute("data-creq"); resetStarts(f); st.tab = "request"; st.flash = ""; draw(); window.scrollTo(0, 0); return; }
-    if (b.hasAttribute("data-ctype")) { f.type = b.getAttribute("data-ctype"); draw(); return; }
+    if (b.hasAttribute("data-ctype")) {
+        f.type = b.getAttribute("data-ctype"); f.otherErr = false; draw();
+        if (f.type === "Other") { var oi = document.getElementById("rother"); if (oi) oi.focus({ preventScroll: true }); }
+        return;
+      }
     if (b.hasAttribute("data-clen")) { f.len = +b.getAttribute("data-clen"); resetStarts(f); draw(); return; }
     if (b.hasAttribute("data-cstart")) { f.start = +b.getAttribute("data-cstart"); f.err = ""; draw(); return; }
     if (b.hasAttribute("data-cfind")) {
@@ -213,6 +223,7 @@
     var f = st.form, n = e.target.name, v = e.target.value;
     if (n === "address") { f.address = v; if (f.starts) { resetStarts(f); draw(); var i = document.getElementById("raddr"); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } } else { var bt = app.querySelector("[data-cfind]"); if (bt) bt.disabled = !(f.type && f.len && v.trim().length >= 8 && f.date); } }
     else if (n === "cname") f.cname = v; else if (n === "cphone") f.cphone = v; else if (n === "induction") f.induction = v; else if (n === "access") f.access = v; else if (n === "notes") f.notes = v;
+    else if (n === "other") { f.other = v; if (f.otherErr && v.trim()) { f.otherErr = false; var oe = document.getElementById("rothererr"); if (oe) oe.hidden = true; } var sb = app.querySelector(".summary b"); if (sb) sb.textContent = typeLabel(f); }
   });
   app.addEventListener("change", function (e) {
     if (!st || e.target.id !== "rdate") return;
@@ -221,6 +232,7 @@
   app.addEventListener("submit", function (e) {
     if (e.target.id !== "reqform") return; e.preventDefault();
     var f = st.form; if (f.busy) return;
+    if (otherMissing(f)) { f.otherErr = true; draw(); var ob = document.getElementById("rother"); if (ob) { ob.scrollIntoView({ block: "center" }); ob.focus({ preventScroll: true }); } return; }
     if (!f.cname.trim() || f.cphone.replace(/\D/g, "").length < 8) { f.err = "Please enter the on-site contact’s name and phone number."; draw(); return; }
     f.err = ""; openTerms("agree"); // pop-up: must tick the booking terms before the request is sent
   });
