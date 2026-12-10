@@ -436,3 +436,6 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .chk{display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px;margin-top:8px}
 .notice.minnotice{background:#eef4ff;color:#1f3f7a;margin:0 0 14px;font-weight:600}
 .notice.shootnote{background:#1c1e22;color:#fff;margin-top:12px}
+
+/* Booking page: previous-month arrow disabled on the current (or a past) month */
+.mnav2 button:disabled{opacity:.3;cursor:not-allowed}

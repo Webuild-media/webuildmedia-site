@@ -120,7 +120,7 @@
     }
     var keys = Object.keys(st.days).sort();
     return '<p class="cintro">These are the times our crew are free. Tap a day to request a shoot. We’ll confirm your request, and all times are Melbourne time.</p>' +
-      '<div class="clayout"><div class="ccal"><div class="mnav2"><button data-cnav="-1" aria-label="Previous month">‹</button><h2>' + MONTHS[m] + " " + y + '</h2><button data-cnav="1" aria-label="Next month">›</button></div>' +
+      '<div class="clayout"><div class="ccal"><div class="mnav2"><button data-cnav="-1" aria-label="Previous month"' + (monthBounds()[0] <= today() ? ' disabled aria-disabled="true"' : '') + '>‹</button><h2>' + MONTHS[m] + " " + y + '</h2><button data-cnav="1" aria-label="Next month">›</button></div>' +
       '<div class="cdow"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div><div class="cgrid">' + cells + "</div>" +
       '<div class="clegend"><span><i class="sw av"></i>Crew available</span><span><i class="sw"></i>Nothing listed</span></div></div>' +
       '<div class="clist2"><h2>Available in ' + MONTHS[m] + "</h2>" + (keys.length ? keys.map(function (k) {
@@ -197,7 +197,7 @@
     var b = e.target.closest("button"); if (!b) return;
     var f = st.form;
     if (b.hasAttribute("data-ctab")) { st.tab = b.getAttribute("data-ctab"); st.flash = ""; if (st.tab === "mine") loadMine().then(draw); draw(); return; }
-    if (b.hasAttribute("data-cnav")) { var m = st.ym.m + (+b.getAttribute("data-cnav")), y = st.ym.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.ym = { y: y, m: m }; loadMonth().then(draw); return; }
+    if (b.hasAttribute("data-cnav")) { if (b.disabled) return; var m = st.ym.m + (+b.getAttribute("data-cnav")), y = st.ym.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } st.ym = { y: y, m: m }; loadMonth().then(draw); return; }
     if (b.hasAttribute("data-creq")) { f.date = b.getAttribute("data-creq"); resetStarts(f); st.tab = "request"; st.flash = ""; draw(); window.scrollTo(0, 0); return; }
     if (b.hasAttribute("data-ctype")) { f.type = b.getAttribute("data-ctype"); draw(); return; }
     if (b.hasAttribute("data-clen")) { f.len = +b.getAttribute("data-clen"); resetStarts(f); draw(); return; }
