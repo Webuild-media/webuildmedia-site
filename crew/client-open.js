@@ -74,7 +74,7 @@
     if (!st || st.user.id !== user.id) st = { user: user, tab: "avail", ym: { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }, days: {}, upcoming: [], mine: [], form: blankForm(), flash: "", loaded: false };
     st.user = user;
     var snap = A.csnapRead && !st.loaded ? A.csnapRead(user.email) : null, painted = false;
-    if (snap) { applyUp(snap.days); st.mine = snap.mine || []; if (snap.notice != null) A.minNoticeHours = snap.notice; st.loaded = true; painted = true; }
+    if (snap) { st.upTo = snap.upTo || addDays(today(), 91); applyUp(snap.days); st.mine = snap.mine || []; if (snap.notice != null) A.minNoticeHours = snap.notice; st.loaded = true; painted = true; }
     // Real backend: ONE call (free days + my requests). Mock / older server: the three separate calls.
     var go = A.clientBoot ? A.clientBoot().then(function (r) { applyUp(r.days); st.mine = r.mine; }) : Promise.all([loadMonth(), loadUpcoming(), loadMine()]);
     go.then(function () { st.loaded = true; if (!(painted && st.tab === "request")) draw(); }, function (e) {
@@ -85,8 +85,9 @@
   }
   function monthBounds() { var y = st.ym.y, m = st.ym.m, n = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return [y + "-" + pad(m + 1) + "-01", y + "-" + pad(m + 1) + "-" + pad(n)]; }
   // The 90-day list also covers the month on screen, so only far-away months need their own call.
-  function applyUp(d) { st.upcoming = d; st.days = {}; var b = monthBounds(); d.forEach(function (x) { if (x.date >= b[0] && x.date <= b[1]) st.days[x.date] = x; }); }
-  function loadMonth() { var b = monthBounds(); if (st.upcoming && st.upcoming.length && st.loaded && b[1] <= addDays(today(), 91)) { applyUp(st.upcoming); return Promise.resolve(); } return A.clientOverview(b[0], b[1]).then(function (d) { st.days = {}; d.forEach(function (x) { st.days[x.date] = x; }); }); }
+  // Remember which dates the startup list covers (tomorrow .. +91 days). Months inside it are drawn from the list, even when it is empty.
+  function applyUp(d) { st.upcoming = d; if (!st.upTo) st.upTo = addDays(today(), 91); st.days = {}; var b = monthBounds(); d.forEach(function (x) { if (x.date >= b[0] && x.date <= b[1]) st.days[x.date] = x; }); }
+  function loadMonth() { var b = monthBounds(); if (st.upcoming && st.upTo && st.loaded && b[1] <= st.upTo && b[1] >= today()) { applyUp(st.upcoming); return Promise.resolve(); } return A.clientOverview(b[0], b[1]).then(function (d) { st.days = {}; d.forEach(function (x) { st.days[x.date] = x; }); }); }
   function loadUpcoming() { var f = addDays(today(), 1); return A.clientOverview(f, addDays(f, 90)).then(function (d) { applyUp(d); }); }
   function loadMine() { return A.clientMine().then(function (b) { st.mine = b; }); }
 
