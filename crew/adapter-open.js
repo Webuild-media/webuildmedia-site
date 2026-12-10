@@ -33,7 +33,7 @@
   var SNAP = "wbm-crew-snap-v1", CSNAP = "wbm-crew-csnap-v1", SNAP_DAYS = 7;
   function snapGet(k) { try { var o = JSON.parse(ls(k) || "null"); return o && Date.now() - o.at < SNAP_DAYS * 86400000 ? o : null; } catch (e) { return null; } }
   function snapPut(k, o) { o.at = Date.now(); try { ls(k, JSON.stringify(o)); } catch (e) {} }
-  function as(extra) { return Object.assign({ as: ls(WHO), token: ls(TOK) }, extra); }
+  function as(extra) { var id = (extra && extra.as) || ls(WHO); return Object.assign({ as: id, token: (id && ls(TOK + ":" + id)) || ls(TOK) }, extra); }
   function teamRole(p) { return !!p && (p.role === "admin" || p.role === "manager"); }
   function det() { try { return JSON.parse(ls(DET) || "null") || {}; } catch (e) { return {}; } }
   function cl(extra) { var d = det(); return Object.assign({ client_email: d.email || "", client_phone: d.phone || "", client_name: d.name || "", client_company: d.company || "" }, extra); }
@@ -65,7 +65,9 @@
       function finish(team, rows, bookings) {
         var id = ls(WHO), t = team.map(toPerson), p = id ? t.filter(function (x) { return x.id === id; })[0] : null;
         if (id && !p) ls(WHO, null);
-        if (p && teamRole(p) && ls(TOK) !== ls(TOK + ":" + id)) p = null;
+        // Admin/PA: use THIS person's own remembered device token (each person has one). The shared "current token" may belong to the other PIN user (e.g. Ed),
+        // which used to make Ken's name do nothing. No remembered token for this person = show the picker; tapping the name then asks for the PIN.
+        if (p && teamRole(p)) { var mine = ls(TOK + ":" + id); if (!mine) p = null; else if (ls(TOK) !== mine) ls(TOK, mine); }
         return { team: t, crew: t.filter(function (x) { return x.role === "crew"; }), user: p || null, rows: rows, bookings: bookings };
       }
       var mapRows = function (rs) { return rs.map(function (x) { return { userId: x.user_id, date: x.date, kind: x.kind, slots: x.slots || [], updatedAt: x.updated_at }; }); };
