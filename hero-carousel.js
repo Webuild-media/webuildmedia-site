@@ -1,5 +1,5 @@
 /* Straight row of reel cards. Scrolls on its own, and still moves with arrows or a swipe. */
-(function () {
+function initHeroCarousel() {
   var root = document.querySelector("[data-hero-carousel]");
   if (!root || root.dataset.ready === "true") return;
   root.dataset.ready = "true";
@@ -42,6 +42,7 @@
   }
 
   function tick() {
+    if (!root.isConnected) return;
     if (!paused && !dragging && !reduce && !document.hidden) {
       offset = wrap(offset + speed);
       apply();
@@ -73,7 +74,6 @@
     pointerId = event.pointerId;
     lastX = event.clientX;
     moved = 0;
-    if (viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
   });
 
   viewport.addEventListener("pointermove", function (event) {
@@ -81,6 +81,7 @@
     var dx = event.clientX - lastX;
     lastX = event.clientX;
     moved += Math.abs(dx);
+    if (moved >= 8 && viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
     offset = wrap(offset - dx);
     apply();
   });
@@ -158,6 +159,13 @@
     frame.addEventListener("click", function (click) {
       if (click.target === frame || click.target.hasAttribute("data-close-video")) frame.remove();
     });
+    if (/video\/12583/.test(embed)) {
+      var box = frame.firstElementChild;
+      box.style.width = "min(440px, 100%, 46vh)";
+      box.lastElementChild.style.paddingTop = "177.78%";
+    }
     document.body.appendChild(frame);
   });
-})();
+}
+initHeroCarousel();
+new MutationObserver(initHeroCarousel).observe(document.documentElement, { childList: true, subtree: true });
