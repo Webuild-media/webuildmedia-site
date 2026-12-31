@@ -120,3 +120,8 @@ h1+p .text-brand{font-weight:700}
 .wb-tiles .wb-tile a{margin-top:auto}
 @media(min-width:768px){.wb-tiles .wb-tile,.wb-tiles .wb-tile:nth-child(n+4){width:calc((100% - 1.75rem)/3);max-width:none}}
 @media(min-width:768px) and (max-width:899px){.wb-tiles .wb-tile,.wb-tiles .wb-tile:nth-child(n+4){width:calc((100% - .875rem)/2)}}
+
+.wb-tiles .wb-tile{max-width:17rem;padding:1.375rem}
+.wb-tiles .wb-tile h3{margin-top:1rem;font-size:1.125rem}
+.wb-tiles .wb-tile p{font-size:.9375rem;margin-top:.375rem}
+@media(min-width:768px){.wb-tiles .wb-tile,.wb-tiles .wb-tile:nth-child(n+4){width:calc((100% - 1.75rem)/3);max-width:17rem}.wb-tiles{max-width:53rem;margin-inline:auto}}
